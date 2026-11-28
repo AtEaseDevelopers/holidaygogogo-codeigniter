@@ -96,7 +96,18 @@ tr:last-child td{border-bottom:0}.muted {color:var(--text-muted)}
 .history-revision+.history-revision {margin-top:10px}
 .history-revision h3 {margin:0;font-size:13px}
 .history-dates {margin:8px 0;color:var(--text-secondary);font-size:11.5px}
-.svgchart {width:100%;max-width:100%;display:block}
+.bar-chart {--bar-columns:minmax(0,39%) minmax(0,1fr) max-content;display:grid;grid-template-columns:var(--bar-columns);column-gap:8px;max-width:610px;list-style:none;padding:0;margin:0 auto}
+.bar-chart li {display:grid;grid-column:1/-1;grid-template-columns:var(--bar-columns);grid-template-columns:subgrid;align-items:center;gap:8px;padding:5px 0;font-size:11.5px;line-height:1.35}
+.bar-label {text-align:right;overflow-wrap:anywhere}
+.bar-track {position:relative;height:14px}
+.bar-fill {position:absolute;top:0;height:100%;border-radius:3px;background:#2a78d6}
+.bar-fill.negative {background:#c62828}
+.bar-value {color:var(--text-secondary);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media screen and (max-width:480px){
+  .bar-chart {--bar-columns:minmax(0,1fr) max-content}
+  .bar-chart li {row-gap:4px}
+  .bar-label {grid-column:1/-1;text-align:left}
+}
 .hint {font-size:11px;color:#766f67}
 .metadata-row {display:flex;gap:6px 22px;align-items:center;flex-wrap:wrap;color:#566474;font-size:11.5px}
 .metadata-row strong{color:#344459}
@@ -106,7 +117,7 @@ tr:last-child td{border-bottom:0}.muted {color:var(--text-muted)}
 .ranking-plot,.ranking-table {min-width:0}
 .ranking-subhead {font-size:11px;text-transform:uppercase;letter-spacing:.065em;color:var(--text-muted);font-weight:720;margin-bottom:5px}
 .ranking-table .tablebox {max-height:388px}
-.ranking-card .svgchart {max-width:720px;margin:auto}
+.ranking-card .bar-chart {max-width:720px}
 /* A single progress track displays both attainment and actual/target values. */
 .target-list {display:flex;flex-direction:column;gap:13px;margin:13px 0 2px}
 .goal-row {min-width:0}
@@ -212,8 +223,9 @@ tr:last-child td{border-bottom:0}.muted {color:var(--text-muted)}
   .ranking-card,.card.print-long-card,.card:has(.quality-table),.quality-table tr {break-inside:auto}
   .ranking-layout {display:block}
   .ranking-plot {max-width:480px;margin:0 auto 10px}
-  #dashboard .svgchart {width:100%;max-width:480px;margin-inline:auto}
-  .svgchart,.trend-card {break-inside:avoid}
+  #dashboard .bar-chart {max-width:480px}
+  .bar-chart li {font-size:10px;padding:4px 0;break-inside:avoid}
+  .bar-chart,.trend-card {break-inside:avoid}
   .trend-print-metric {display:inline}
   .pdf-trend-panel {break-inside:avoid}
   .pdf-trend-panel + .pdf-trend-panel {margin-top:12px;border-top:1px solid var(--grid)}
@@ -351,14 +363,18 @@ function note(text){return `<p class="metricnote">${E(text)}</p>`}
 function insightCard(title,description,body){return `<article class="card"><h3>${E(title)}</h3><div class="desc">${E(description)}</div>${body}</article>`}
 function tile(name,value,description){return `<div class="tile"><div class="lbl">${E(name)}</div><div class="val">${E(value)}</div><div class="detail">${E(description||'')}</div></div>`}
 function chartBars(rows,key,title,limit=10,label='name'){
-const selected=arr(rows).slice(0,limit),width=610,lw=190,plot=330,h=selected.length*30+12;
-if(!selected.length)return note('No data for chart.');
-const min=Math.min(0,...selected.map(r=>N(r[key])??0)),max=Math.max(0,...selected.map(r=>N(r[key])??0));
-const origin=min<0?lw+(max>0?Math.max(50,plot*Math.abs(min)/(Math.abs(min)+max)):plot):lw;
-const positiveWidth=lw+plot-origin,negativeWidth=origin-lw;
-let out=`<svg class="svgchart" viewBox="0 0 ${width} ${h}" aria-label="${E(title)}" role="img">`;
-selected.forEach((r,i)=>{let v=N(r[key])??0;let bw=Math.abs(v)*(v<0?negativeWidth/Math.max(Math.abs(min),1):positiveWidth/Math.max(max,1));let x=v<0?origin-bw:origin;let txt=String(r[label]||r.code||'Unknown');if(txt.length>28)txt=txt.slice(0,27)+'…';
-out+=`<text x="${lw-10}" y="${i*30+19}" text-anchor="end" font-size="12">${E(txt)}</text><rect x="${x}" y="${i*30+6}" width="${Math.max(0,bw)}" height="16" rx="3" fill="${v<0?'#c62828':'#2a78d6'}"/><text x="${v<0?x-5:x+bw+5}" y="${i*30+19}" text-anchor="${v<0?'end':'start'}" font-size="11" fill="#52514e">${E(key.includes('book')?fmt(v):key.includes('margin')?percent(v):compact(v))}</text>`});return out+'</svg>';
+ const selected=arr(rows).slice(0,limit);
+ if(!selected.length)return note('No data for chart.');
+ const values=selected.map(r=>N(r[key])??0);
+ const min=Math.min(0,...values),max=Math.max(0,...values),range=max-min||1;
+ const format=key.includes('book')?fmt:key.includes('margin')?percent:compact;
+ const bars=selected.map((row,index)=>{
+   const value=values[index];
+   const start=(Math.min(0,value)-min)/range*100;
+   const width=Math.abs(value)/range*100;
+   return `<li><span class="bar-label">${E(row[label]||row.code||'Unknown')}</span><span class="bar-track" aria-hidden="true"><span class="bar-fill${value<0?' negative':''}" style="left:${start}%;width:${width}%"></span></span><span class="bar-value">${E(format(value))}</span></li>`;
+ });
+ return `<ul class="bar-chart" role="list" aria-label="${E(title)}">${bars.join('')}</ul>`;
 }
 function compareTable(cur,old,shown='Net sales'){
  const prev=new Map(arr(old).map(x=>[x.name,x]));
