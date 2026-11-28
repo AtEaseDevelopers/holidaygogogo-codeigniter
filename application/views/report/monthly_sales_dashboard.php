@@ -118,6 +118,7 @@ tr:last-child td{border-bottom:0}.muted {color:var(--text-muted)}
 .ranking-subhead {font-size:11px;text-transform:uppercase;letter-spacing:.065em;color:var(--text-muted);font-weight:720;margin-bottom:5px}
 .ranking-table .tablebox {max-height:388px}
 .ranking-card .bar-chart {max-width:720px}
+.ranking-card .bar-chart li {font-size:10px;padding-block:4px}
 /* A single progress track displays both attainment and actual/target values. */
 .target-list {display:flex;flex-direction:column;gap:13px;margin:13px 0 2px}
 .goal-row {min-width:0}
