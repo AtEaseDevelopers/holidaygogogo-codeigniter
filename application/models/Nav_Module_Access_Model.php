@@ -58,12 +58,13 @@ class Nav_Module_Access_Model extends CI_Model
 			}
 		}
 
+		$modules = array_keys(nav_manageable_modules());
 		foreach ($admins as $a) {
 			$aid = (int) $a->AdminID;
 			$nav_rows = isset($nav_by_admin[$aid]) ? $nav_by_admin[$aid] : array();
 			$lc_rows  = isset($lc_by_admin[$aid]) ? $lc_by_admin[$aid] : array();
 			$a->access = array();
-			foreach (array_keys(nav_modules()) as $mod) {
+			foreach ($modules as $mod) {
 				$a->access[$mod] = nav_resolve_access(
 					$mod,
 					$a->Level,
@@ -94,7 +95,7 @@ class Nav_Module_Access_Model extends CI_Model
 		}
 		$admin_id = $this->session->userdata('admin_id');
 		$now      = date('Y-m-d H:i:s');
-		$modules  = array_keys(nav_modules());
+		$modules  = nav_manageable_modules();
 
 		$valid_admins = $this->db
 			->select('AdminID')
@@ -109,7 +110,7 @@ class Nav_Module_Access_Model extends CI_Model
 		}
 
 		$this->db->trans_start();
-		$this->db->truncate('nav_module_access');
+		$this->db->where_in('Module', array_keys($modules))->delete('nav_module_access');
 
 		$batch = array();
 		if (is_array($posted)) {
@@ -118,10 +119,10 @@ class Nav_Module_Access_Model extends CI_Model
 				if ($aid <= 0 || ! isset($valid_ids[$aid]) || ! is_array($mods)) {
 					continue;
 				}
-				foreach ($modules as $m) {
+				foreach ($modules as $m => $meta) {
 					$view = ! empty($mods[$m]['view']) ? 1 : 0;
 					$edit = ! empty($mods[$m]['edit']) ? 1 : 0;
-					if (!empty(nav_modules()[$m]['single'])) { $edit = 0; }
+					if (!empty($meta['single'])) { $edit = 0; }
 					if ($edit) {
 						$view = 1;
 					}

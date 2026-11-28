@@ -20,7 +20,7 @@ class Nav_Access extends MY_Controller
 			'breadcrumb_title' => 'Navigation Access',
 		);
 		$data['admins']  = $this->Nav_Module_Access_Model->Read_Grid();
-		$data['modules'] = nav_modules();
+		$data['modules'] = nav_manageable_modules();
 		$data['groups']  = nav_module_groups();
 		$this->load->view('layout/header', $titles);
 		$this->load->view('nav_access/index', $data);

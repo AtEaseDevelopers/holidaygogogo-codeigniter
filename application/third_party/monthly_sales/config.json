@@ -1,0 +1,178 @@
+{
+  "rules_version": "2026-11-v3",
+  "currency": "MYR",
+  "sales_recognition": "first_approved_customer_receipt_date",
+  "jan_to_may_agent": "SALES AGENT 1",
+  "june_onward_agent": "SALES AGENT 2",
+  "jan_to_may_agent2_overrides": [
+    "HC CS",
+    "CHEN",
+    "HANI",
+    "EMA"
+  ],
+  "agent_overrides_by_booking_id": {},
+  "agent_team_fallback": {
+    "SIMON": "Management",
+    "KOK": "Transport"
+  },
+  "status_completed": [
+    "COMPLETED",
+    "COMPLETE",
+    "DONE",
+    "CLOSED"
+  ],
+  "status_overdue": [
+    "PAYMENT OVERDUE"
+  ],
+  "status_cancelled": [
+    "CANCELLED",
+    "CANCELED"
+  ],
+  "status_in_process": [
+    "PBO",
+    "PENDING PAYMENT",
+    "PARTIAL PAYMENT",
+    "PENDING GUEST LIST",
+    "PENDING REVIEW",
+    "PENDING TRAVEL",
+    "PENDING TRAVEL VOUCHER",
+    "ON-GOING"
+  ],
+  "auxiliary_product_keywords": [
+    "INSURANCE",
+    "PORT CHARGE",
+    "MARINE PARK TICKET",
+    "TOURISM TAX",
+    "MISC CHARGE",
+    "SERVICE FEE"
+  ],
+  "flight_code_prefixes": [
+    "AIRTIC",
+    "FLIGHT"
+  ],
+  "transfer_code_prefixes": [
+    "TRANSPORT",
+    "TRANSFER",
+    "TRSF"
+  ],
+  "voucher_code_prefixes": [
+    "VOUCHER"
+  ],
+  "destination_aliases": {
+    "REDANG": "Redang",
+    "TIOMAN": "Tioman",
+    "PERHENTIAN": "Perhentian",
+    "RAWA": "Rawa",
+    "LANG TENGAH": "Lang Tengah",
+    "SEMPORNA": "Semporna & Sabah islands",
+    "MABUL": "Semporna & Sabah islands",
+    "KAPALAI": "Semporna & Sabah islands",
+    "CRUISE": "Cruise",
+    "STAR VOYAGER": "Cruise",
+    "CHINA": "China",
+    "GUIZHOU": "China",
+    "CHENGDU": "China",
+    "SHANGHAI": "China",
+    "HANOI": "Vietnam",
+    "VIETNAM": "Vietnam",
+    "SEOUL": "Korea",
+    "KOREA": "Korea",
+    "BANGKOK": "Thailand",
+    "THAILAND": "Thailand",
+    "PHUKET": "Thailand",
+    "LOST WORLD": "Lost World",
+    "ROYAL BELUM": "Other Malaysia",
+    "MELAKA": "Other Malaysia",
+    "SABAH": "Sabah tours",
+    "LANGKAWI": "Langkawi",
+    "PORT DICKSON": "Other Malaysia"
+  },
+  "malaysia_location_tokens": [
+    "MALAYSIA",
+    "MSIA",
+    "REDANG",
+    "TIOMAN",
+    "PERHENTIAN",
+    "RAWA",
+    "LANG TENGAH",
+    "SEMPORNA",
+    "MABUL",
+    "KAPALAI",
+    "SABAH",
+    "SARAWAK",
+    "LANGKAWI",
+    "KAPAS",
+    "MELAKA",
+    "MALACCA",
+    "PORT DICKSON",
+    "PERAK",
+    "BELUM",
+    "IPOH",
+    "PULAU BESAR",
+    "KUALA LUMPUR",
+    "PENANG",
+    "KT TRANSFER",
+    "BESUT",
+    "LOST WORLD"
+  ],
+  "overseas_location_tokens": [
+    "CHINA",
+    "GUIZHOU",
+    "CHENGDU",
+    "BEIJING",
+    "SHANGHAI",
+    "GUANGZHOU",
+    "HONG KONG",
+    "TAIWAN",
+    "JAPAN",
+    "OSAKA",
+    "TOKYO",
+    "HOKKAIDO",
+    "KOREA",
+    "SEOUL",
+    "BUSAN",
+    "VIETNAM",
+    "HANOI",
+    "DANANG",
+    "THAILAND",
+    "BANGKOK",
+    "PHUKET",
+    "INDONESIA",
+    "BALI",
+    "MALDIVES",
+    "SINGAPORE",
+    "CAMBODIA",
+    "NEPAL",
+    "AUSTRALIA",
+    "EUROPE",
+    "TURKEY"
+  ],
+  "cruise_tokens": [
+    "CRUISE",
+    "STAR VOYAGER",
+    "GENTING DREAM",
+    "STAR NAVIGATOR"
+  ],
+  "payment_types_customer_in": [
+    "FULL",
+    "DEPOSIT",
+    "ADDITIONAL PAYMENT"
+  ],
+  "payment_types_customer_refund": [
+    "CUSTOMER REFUND"
+  ],
+  "payment_types_supplier_out_prefix": [
+    "SUPPLIER PAYMENT"
+  ],
+  "payment_types_supplier_refund": [
+    "SUPPLIER REFUND"
+  ],
+  "payment_types_fees": [
+    "CREDIT CARD CHARGES",
+    "BANK CHARGES"
+  ],
+  "approved_payment_status": [
+    "APPROVED"
+  ],
+  "require_strict_monthly_payment_export": true
+}

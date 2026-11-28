@@ -67,8 +67,9 @@ if ( ! function_exists('nav_modules'))
 			'faq_tag' => array('label' => 'FAQ Tag', 'group' => 'FAQ', 'class' => 'Faq_Tag'),
 			'faq_export_data' => array('label' => 'Export Data', 'group' => 'FAQ', 'class' => '', 'capability' => true, 'single' => true),
 
-			'powerbi_report' => array('label' => 'Power BI Report', 'group' => 'Reports', 'class' => 'Report', 'method' => 'PowerBI_Reports'),
-			'powerbi_builder' => array('label' => 'Power BI Builder', 'group' => 'Reports', 'class' => 'Report', 'method' => 'PowerBI'),
+			'powerbi_report' => array('label' => 'Power BI Report', 'group' => 'Reports', 'class' => 'Report', 'method' => 'PowerBI_Reports', 'hidden_from_grid' => true),
+			'powerbi_builder' => array('label' => 'Power BI Builder', 'group' => 'Reports', 'class' => 'Report', 'method' => 'PowerBI', 'hidden_from_grid' => true),
+			'monthly_sales_report' => array('label' => 'Monthly Sales Report', 'group' => 'Reports', 'class' => 'Monthly_Sales_Report'),
 			'lead_ownership' => array('label' => 'Lead Ownership', 'group' => 'Reports', 'class' => 'Report', 'method' => 'Lead_Ownership_Dashboard'),
 			'leads_by_hour' => array('label' => 'Leads by Hour', 'group' => 'Reports', 'class' => 'Report', 'method' => 'Leads_By_Hour'),
 			'lead_reply_activity' => array('label' => 'Lead Reply Activity', 'group' => 'Reports', 'class' => 'Report', 'method' => 'Lead_Reply_Activity_Dashboard'),
@@ -86,12 +87,20 @@ if ( ! function_exists('nav_modules'))
 	}
 }
 
+/** Hidden entries continue to enforce existing access on direct report links. */
+function nav_manageable_modules()
+{
+	return array_filter(nav_modules(), static function ($meta) {
+		return empty($meta['hidden_from_grid']);
+	});
+}
+
 if ( ! function_exists('nav_module_groups'))
 {
 	function nav_module_groups()
 	{
 		$groups = array();
-		foreach (nav_modules() as $key => $meta) {
+		foreach (nav_manageable_modules() as $key => $meta) {
 			$groups[$meta['group']][] = $key;
 		}
 		return $groups;
@@ -219,6 +228,10 @@ if ( ! function_exists('nav_legacy_access'))
 			case 'powerbi_builder':
 				$view = (in_array('VR', $ac, true) || in_array('ML', $ac, true) || $is_owner || $level === 20);
 				$edit = ($module === 'powerbi_builder') ? $view : false;
+				break;
+			case 'monthly_sales_report':
+				$view = $is_owner;
+				$edit = $is_owner;
 				break;
 			case 'lead_ownership':
 			case 'leads_by_hour':
@@ -571,7 +584,7 @@ function nav_export_module_for_controller($class)
 		'product' => 'product_export_data', 'supplier' => 'product_export_data',
 		'master_product' => 'analysis_export_data', 'competitor_product' => 'analysis_export_data',
 		'our_product' => 'analysis_export_data', 'faq' => 'faq_export_data',
-		'report' => 'reports_export_data', 'message_log' => 'reports_export_data',
+		'report' => 'reports_export_data', 'monthly_sales_report' => 'reports_export_data', 'message_log' => 'reports_export_data',
 	);
 	$class = strtolower((string) $class);
 	return isset($modules[$class]) ? $modules[$class] : null;
