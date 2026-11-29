@@ -790,7 +790,8 @@ $no_multiply_category_codes = $CI->Costing_Category_Model->Read_No_Multiply_Code
                     </div>
                 </div>
                 <div class="d-flex flex-wrap mb-3" style="gap:8px;">
-                    <button type="button" class="btn btn-sm btn-light-success font-weight-bold" id="cw-hotel-pull" data-toggle="tooltip" title="Fill hotels + prices from the Costing Template combinations"><i class="la la-download"></i>Pull from Costing</button>
+                    <button type="button" class="btn btn-sm btn-light-success font-weight-bold" id="cw-hotel-append" data-toggle="tooltip" title="Add Costing Template combinations below the existing pricing rows"><i class="la la-plus"></i>Add from Costing</button>
+                    <button type="button" class="btn btn-sm btn-light-success font-weight-bold" id="cw-hotel-pull" data-toggle="tooltip" title="Replace hotels + prices with the Costing Template combinations"><i class="la la-download"></i>Replace from Costing</button>
                     <button type="button" class="btn btn-sm btn-light-primary font-weight-bold" id="cw-hotel-addcol"><i class="la la-columns"></i>Add Price Column</button>
                 </div>
                 <div class="table-responsive">
@@ -2186,10 +2187,11 @@ jQuery(function () {
 
     // Column % auto-fill: for the 2nd+ columns, typing a percentage fills every hotel
     // row's cell in that column as first-column price × %. Cells stay editable after.
-    function applyColumnPct(c, pctRaw) {
+    function applyColumnPct(c, pctRaw, startRow) {
         var pct = parseFloat(String(pctRaw).replace(/[^0-9.\-]/g, ''));
         if (!isFinite(pct)) { return; } // blank / invalid: leave cells untouched
-        Array.prototype.forEach.call(hotelTbody.querySelectorAll('.cw-hotel-row'), function (tr) {
+        Array.prototype.forEach.call(hotelTbody.querySelectorAll('.cw-hotel-row'), function (tr, i) {
+            if (i < (startRow || 0)) { return; }
             var cells = tr.querySelectorAll('.cw-hotel-price');
             if (!cells[c] || !cells[0]) { return; }
             var base = parseFloat(String(cells[0].value).replace(/[^0-9.\-]/g, ''));
@@ -2197,9 +2199,9 @@ jQuery(function () {
             cells[c].value = (Math.round(base * pct) / 100).toFixed(2); // base*pct/100, 2dp
         });
     }
-    function reapplyAllPct() {
+    function reapplyAllPct(startRow) {
         Array.prototype.forEach.call(hotelThead.querySelectorAll('.cw-hcol-pct'), function (el) {
-            if (String(el.value).trim() !== '') { applyColumnPct(+el.getAttribute('data-c'), el.value); }
+            if (String(el.value).trim() !== '') { applyColumnPct(+el.getAttribute('data-c'), el.value, startRow); }
         });
     }
     hotelTable.addEventListener('input', function (e) {
@@ -2215,7 +2217,7 @@ jQuery(function () {
     });
 
     // 4.1 — pull hotel names + first-column selling rate from the Costing combinations.
-    document.getElementById('cw-hotel-pull').addEventListener('click', function () {
+    function pullCosting(append) {
         if (!S.comboPricing.length) {
             if (typeof Swal !== 'undefined') { Swal.fire({ icon: 'info', title: 'No combinations', text: 'Add combinations with a selling price in the Cost Template first.' }); }
             else { alert('Add combinations in the Cost Template first.'); }
@@ -2223,20 +2225,34 @@ jQuery(function () {
         }
         var doPull = function () {
             readHotels();
-            S.hotels = S.comboPricing.map(function (combo) {
+            var added = S.comboPricing.map(function (combo) {
                 var prices = S.columns.map(function () { return ''; });
                 prices[0] = (combo.price_per_pax != null && combo.price_per_pax !== '') ? String(combo.price_per_pax) : '';
                 return { hotel_name: combo.name || '', prices: prices, single_supp_price: '' };
             });
+            // Drop only empty placeholder rows when appending. Keep all entered
+            // hotel names, prices and supplements exactly as they were entered.
+            if (append) {
+                S.hotels = S.hotels.filter(function (h) {
+                    return [h.hotel_name, h.single_supp_price].concat(h.prices).some(function (v) {
+                        return v != null && String(v).trim() !== '';
+                    });
+                });
+            }
+            var startRow = append ? S.hotels.length : 0;
+            S.hotels = append ? S.hotels.concat(added) : added;
             if (!S.hotels.length) { S.hotels = [blankHotel()]; }
             renderHotels();
-            reapplyAllPct(); // fill the 2nd+ columns from the pulled col-1 prices using any set %
+            reapplyAllPct(startRow); // Apply percentages only to the imported rows.
         };
+        if (append) { doPull(); return; }
         if (typeof Swal !== 'undefined') {
             Swal.fire({ icon: 'question', title: 'Pull from Costing?', text: 'This replaces the hotel rows with your ' + S.comboPricing.length + ' combination(s) and their selling price per pax.', showCancelButton: true, confirmButtonText: 'Pull' })
                 .then(function (r) { if (r.value) { doPull(); } });
         } else if (confirm('Replace hotel rows with the costing combinations?')) { doPull(); }
-    });
+    }
+    document.getElementById('cw-hotel-append').addEventListener('click', function () { pullCosting(true); });
+    document.getElementById('cw-hotel-pull').addEventListener('click', function () { pullCosting(false); });
 
     /* ---------------- FLIGHTS ---------------- */
     var modeSel = document.getElementById('cw-flight-mode');
