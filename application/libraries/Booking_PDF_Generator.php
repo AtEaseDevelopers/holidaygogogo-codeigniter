@@ -47,7 +47,10 @@ class Booking_PDF_Generator {
 		$array['CustomerMobile'] = $array['CountryCode'] . $array['CustomerMobile'];
 
 		if (!empty($array['StartDate']) && !empty($array['EndDate'])) {
-			$array['TravelDate'] = strtoupper(date('j M', strtotime($array['StartDate'])) . ' - ' . date('j M Y', strtotime($array['EndDate'])));
+			$start_date = strtotime($array['StartDate']);
+			$end_date = strtotime($array['EndDate']);
+			$start_format = date('Y', $start_date) === date('Y', $end_date) ? 'j M' : 'j M Y';
+			$array['TravelDate'] = strtoupper(date($start_format, $start_date) . ' - ' . date('j M Y', $end_date));
 		} else {
 			$array['TravelDate'] = '-';
 		}
