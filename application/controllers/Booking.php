@@ -874,6 +874,8 @@ class Booking extends MY_Controller
 
 			$this->load->model('Ghl_Messages_Model');
 			$have = $this->Ghl_Messages_Model->Phones_With_Messages($clean);
+			$this->load->model('Guests_Model');
+			$have += $this->Guests_Model->Phones_With_Chat_History($clean);
 			$this->send_json(array('phones' => $have));
 		} catch (\Throwable $e) {
 			log_message('error', 'Booking ajax_message_log_icons error: ' . $e->getMessage());

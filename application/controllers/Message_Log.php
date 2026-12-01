@@ -10,6 +10,20 @@ defined('BASEPATH') OR exit('No direct script access allowed');
  */
 class Message_Log extends MY_Controller
 {
+    private function conversation($phone, $dedup_key)
+    {
+        $this->load->model('Ghl_Messages_Model');
+        if ($phone === '') {
+            return $this->Ghl_Messages_Model->Conversation_By_Dedup_Key($dedup_key);
+        }
+        $this->load->model('Guests_Model');
+        // Keep each export in its original order; synced messages follow the uploads.
+        return array_merge(
+            $this->Guests_Model->Uploaded_Conversation_By_Phone($phone),
+            $this->Ghl_Messages_Model->Conversation_By_Phone($phone)
+        );
+    }
+
     public function index()
     {
         $this->load->model('Ghl_Messages_Model');
@@ -20,9 +34,7 @@ class Message_Log extends MY_Controller
 
         // Phone-less GHL contacts ("—" in the listing) carry their WhatsApp
         // history by contact id; look them up by dedup_key instead of phone.
-        $messages = ($phone !== '')
-            ? $this->Ghl_Messages_Model->Conversation_By_Phone($phone)
-            : $this->Ghl_Messages_Model->Conversation_By_Dedup_Key($dedup_key);
+        $messages = $this->conversation($phone, $dedup_key);
 
         $this->output
             ->set_content_type('application/json')
@@ -47,9 +59,7 @@ class Message_Log extends MY_Controller
         $name      = trim((string) $this->input->get('name'));
         $dedup_key = trim((string) $this->input->get('dedup_key'));
 
-        $messages = ($phone !== '')
-            ? $this->Ghl_Messages_Model->Conversation_By_Phone($phone)
-            : $this->Ghl_Messages_Model->Conversation_By_Dedup_Key($dedup_key);
+        $messages = $this->conversation($phone, $dedup_key);
 
         $slug = preg_replace('/[^0-9]/', '', $phone);
         if ($slug === '') { $slug = 'contact'; }

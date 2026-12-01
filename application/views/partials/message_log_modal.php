@@ -70,8 +70,14 @@
 
 	function render(messages) {
 		var html = '';
+		var source = null;
 		for (var i = 0; i < messages.length; i++) {
 			var m = messages[i];
+			var nextSource = m.source || 'Synced messages';
+			if (source !== nextSource) {
+				html += '<div class="text-center text-muted small my-3">' + esc(nextSource) + '</div>';
+				source = nextSource;
+			}
 			var side = m.side === 'out' ? 'out' : 'in';
 			html += '<div class="msg-row ' + side + '">'
 				+ '<div class="msg-bubble">'

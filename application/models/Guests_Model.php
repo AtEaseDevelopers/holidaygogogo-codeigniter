@@ -2446,6 +2446,48 @@ GROUP BY mm.merge_key";
 		return $out;
 	}
 
+	/** Booking icons use full international digits; uploads use the shared last-nine key. */
+	function Phones_With_Chat_History($phones)
+	{
+		$this->load->helper('guest_contact');
+		$keys = array();
+		foreach ((array) $phones as $phone) {
+			$digits = preg_replace('/\D+/', '', (string) $phone);
+			if ($digits !== '') { $keys[$digits] = guest_contact_normalize_key($digits); }
+		}
+		$counts = $this->Read_Chat_History_Counts(array_values($keys));
+		$out = array();
+		foreach ($keys as $digits => $key) {
+			if (!empty($counts[$key])) { $out[$digits] = true; }
+		}
+		return $out;
+	}
+
+	/** Shape uploaded exports for the shared message viewer and CSV download. */
+	function Uploaded_Conversation_By_Phone($phone)
+	{
+		$this->load->helper(array('guest_contact', 'chat_history'));
+		$key = guest_contact_normalize_key($phone);
+		if ($key === '') { return array(); }
+		$messages = array();
+		foreach (array_reverse($this->Read_Chat_History($key)) as $file) {
+			$path = FCPATH . 'assets/upload/chat_history/' . basename($file->StoredName);
+			if (!is_file($path) || !is_readable($path)) { continue; }
+			$text = file_get_contents($path);
+			if ($text === false) { continue; }
+			foreach (chat_history_parse($text) as $message) {
+				$messages[] = array(
+					'side' => $message['outbound'] ? 'out' : 'in',
+					'author' => $message['system'] ? 'System' : $message['sender'],
+					'body' => $message['body'],
+					'time' => $message['ts'],
+					'source' => $file->Title !== null && $file->Title !== '' ? $file->Title : $file->OriginalName,
+				);
+			}
+		}
+		return $messages;
+	}
+
 	/**
 	 * One active chat file (for view/download). Returns the row or null.
 	 */
