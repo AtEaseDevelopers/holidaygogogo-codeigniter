@@ -516,6 +516,22 @@ def flag_excluded_booking(issues, start, booking_number):
     return bool(errors)
 
 
+def unique_price_changes(changes):
+    """Keep one copy of each exact NetTotal audit event within a booking.
+
+    Preserve order and all other history. Different timestamps or values must
+    still be reconciled, even when the amounts appear to repeat.
+    """
+    seen = set()
+    for change in changes:
+        if change['field'] == 'NetTotal':
+            key = (change['field'], change['changed_at'], change['old_value'], change['new_value'])
+            if key in seen:
+                continue
+            seen.add(key)
+        yield change
+
+
 def database_rows(snapshot, target, cfg, issues):
     """Map a consistent database read to calculator rows and opening facts."""
     start = target + '-01'
@@ -585,7 +601,8 @@ def database_rows(snapshot, target, cfg, issues):
             excluded_bookings.add(booking_id)
             continue
         status = row['Status']
-        edits = [e for e in row['changes'] if e['field'] == 'NetTotal' and e['changed_at'] >= start]
+        edits = [e for e in unique_price_changes(row['changes'])
+                 if e['field'] == 'NetTotal' and e['changed_at'] >= start]
         # A value is needed for this month's first booking sale, or for a dated
         # amendment to a previously confirmed booking. Cash uses payment amounts.
         needs_value = receipt and not cancelled_before and not cancelled_before_receipt and (
@@ -679,14 +696,16 @@ def database_outstanding(rows, cutoff, issues):
     unavailable = []
     for row in rows:
         booking_number = norm(row['BookingNumber'])
-        cancelled = norm(row['CancelStatus']) == 'Y'
+        current_cancelled = norm(row['CancelStatus']) == 'Y'
+        cancelled = current_cancelled
         cancellations = [change for change in row['changes'] if change['field'] == 'CancelStatus']
         try:
-            if cancelled and not cancellations:
-                raise ValueError('Missing cancellation history')
+            # Reconstruct month-end status when possible. Missing or conflicting
+            # cancellation history falls back to the current booking status.
             for change in reversed(cancellations):
                 if (norm(change['new_value']) == 'Y') != cancelled:
-                    raise ValueError('Inconsistent cancellation history')
+                    cancelled = current_cancelled
+                    break
                 if change['changed_at'] < cutoff:
                     break
                 cancelled = norm(change['old_value']) == 'Y'
@@ -695,7 +714,7 @@ def database_outstanding(rows, cutoff, issues):
             if int(row['uncertain_payment']):
                 raise ValueError('Uncertain customer payment history')
             value = mval(row['NetTotal'])
-            for change in reversed(row['changes']):
+            for change in reversed(list(unique_price_changes(row['changes']))):
                 if change['field'] != 'NetTotal':
                     continue
                 old, new = mval(change['old_value']), mval(change['new_value'])

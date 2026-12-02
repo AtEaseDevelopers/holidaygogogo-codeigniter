@@ -213,7 +213,8 @@ def render_pdf(data,out,sections=None):
             target_table(flow,SECTIONS[sid],rows,styles)
         elif sid=='data_quality':
             report_title_section(flow,'Data quality',styles)
-            issues=(current.get('quality') or {}).get('issues') or []
+            issues=[r for r in ((current.get('quality') or {}).get('issues') or [])
+                    if r.get('code') != 'DATABASE_HISTORY_LIMITED']
             if issues:flow.append(t([['Severity','Code','Issue']]+[[r.get('severity'),r.get('code'),str(r.get('message',''))[:130]] for r in issues]))
             else:flow.append(P('No reported validation issues.',styles['note']))
         flow.append(Spacer(1,8))

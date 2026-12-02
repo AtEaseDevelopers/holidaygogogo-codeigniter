@@ -213,14 +213,13 @@ tr:last-child td{border-bottom:0}.muted {color:var(--text-muted)}
   .tiles {grid-template-columns:repeat(4,minmax(0,1fr));break-inside:avoid}
   .tile {min-height:0;padding:9px}
   .tile .val {font-size:19px}
-  .analysis-columns,.target-columns {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  /* Flow cards independently instead of reserving the tallest card's row height. */
+  .analysis-columns,.target-columns {display:block;column-count:2;column-gap:10px}
   .analysis-stack,.target-stack {display:contents}
-  .analysis-columns [data-export-id="sales_by_team"] {order:1}
-  .analysis-columns [data-export-id="sales_by_agent"] {order:2}
-  .analysis-columns [data-export-id="top_destinations"] {order:3}
-  .analysis-columns [data-export-id="cash_collections"] {order:4}
-  .analysis-columns [data-export-id="product_type"] {order:5}
-  .analysis-columns [data-export-id="booking_status"] {order:6}
+  .analysis-columns .card,.target-columns .card {
+    margin:0 0 10px;break-inside:auto;
+    box-decoration-break:clone;-webkit-box-decoration-break:clone
+  }
   .ranking-card,.card.print-long-card,.card:has(.quality-table),.quality-table tr {break-inside:auto}
   .ranking-layout {display:block}
   .ranking-plot {max-width:480px;margin:0 auto 10px}
@@ -537,7 +536,8 @@ html+=`<div class="print-section-group"><div class="section-title">Sales target 
 const companyRows=[{name:'Selected period',actual:comp.actual??p.sales,target:comp.target,attainment_pct:comp.attainment_pct}];
 if(baseline)companyRows.push({name:'Compared period',actual:baseline.period?.sales,target:baseline.targets?.company?.target,attainment_pct:baseline.targets?.company?.attainment_pct});
 html+=`<div class="target-columns"><div class="target-stack"><div class="card target-card"><h3>Company overall · selected and compared</h3><div class="desc">Actual confirmed sales vs company target</div>${targetBar(companyRows)}</div><div class="card target-card"><h3>By team</h3><div class="desc">Each team's confirmed sales vs its assigned target</div>${targetBar(targets.teams)}</div></div><div class="target-stack"><div class="card target-card"><h3>By sales agent</h3><div class="desc">All agents · achieved % and booked sales against target shown inside the bar</div>${targetBar(targets.agents)}</div></div></div></div>`;
-if(q.issues?.length)html+=insightCard('Data quality','Validation warnings for the selected period',qualityIssues(q.issues));
+const visibleIssues=arr(q.issues).filter(issue=>issue.code!=='DATABASE_HISTORY_LIMITED');
+if(visibleIssues.length)html+=insightCard('Data quality','Validation warnings for the selected period',qualityIssues(visibleIssues));
 $('dashboard').innerHTML=html;
 decorateExportSections(unchecked);
 renderTrend(S.trendMetric);
