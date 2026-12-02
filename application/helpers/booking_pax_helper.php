@@ -73,11 +73,20 @@ if (!function_exists('booking_pax_counts')) {
     }
 }
 
-/**
- * The e-invoice "Remark 3" pax line, e.g. "2 A, 0 C, 0 IN".
- *
- * @return string
- */
+/** Human-readable pax for the booking spreadsheet, retaining singular/plural labels. */
+if (!function_exists('booking_pax_label')) {
+    function booking_pax_label($counts)
+    {
+        $parts = array();
+        foreach (array('ADULT' => 'ADULTS', 'CHILD' => 'CHILDREN', 'INFANT' => 'INFANTS') as $singular => $plural) {
+            $count = (int) ($counts[$singular] ?? 0);
+            if ($count > 0) { $parts[] = $count . ' ' . ($count === 1 ? $singular : $plural); }
+        }
+        return empty($parts) ? '0 PAX' : implode(' & ', $parts);
+    }
+}
+
+/** The e-invoice "Remark 3" pax line, e.g. "2 A, 0 C, 0 IN". */
 if (!function_exists('booking_pax_remark')) {
     function booking_pax_remark($rooms, $guests = array(), $booking = null)
     {

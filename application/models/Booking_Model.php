@@ -1961,6 +1961,36 @@ class Booking_Model extends CI_Model
 	// surfaces (BC, Travel Voucher, Customer Portal). When no rooms have been set up
 	// yet we fall back to booking.Adult/Children/Infant so the customer still sees a
 	// meaningful figure. Room management changes never write back to those fields.
+	/** Resolve export pax in bulk using the same rules as Compute_Pax_Counts(). */
+	function Compute_Pax_Counts_For_Bookings($bookings)
+	{
+		if (empty($bookings)) { return array(); }
+		$this->load->helper('booking_pax');
+		$ids = array();
+		foreach ($bookings as $booking) { $ids[] = (int) $booking->BookingID; }
+		$ids = array_values(array_unique($ids));
+		$rooms = array();
+		$this->db->select('booking_id, adult_count, child_count, infant_count');
+		$this->db->where_in('booking_id', $ids);
+		$this->db->where('Status', 'Y');
+		foreach ($this->db->get('guest_list_room')->result() as $room) {
+			$rooms[$room->booking_id][] = $room;
+		}
+		$guests = array();
+		$this->db->select('BookingID, Type');
+		$this->db->where_in('BookingID', $ids);
+		$this->db->where('Status', 'Y');
+		foreach ($this->db->get('guest_list')->result() as $guest) {
+			$guests[$guest->BookingID][] = $guest;
+		}
+		$counts = array();
+		foreach ($bookings as $booking) {
+			$id = $booking->BookingID;
+			$counts[$id] = booking_pax_counts($rooms[$id] ?? array(), $guests[$id] ?? array(), $booking);
+		}
+		return $counts;
+	}
+
 	function Compute_Pax_Counts($booking_id)
 	{
 		// Single source of truth for the booking pax, shared with the Booking

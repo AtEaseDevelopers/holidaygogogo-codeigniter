@@ -343,6 +343,12 @@ class Booking extends MY_Controller
 		// Mobile numbers still render as an E.164 wa.me link below (national trunk "0"
 		// dropped), so the guest_contact helper is needed for that formatting.
 		$this->load->helper('guest_contact');
+		$this->load->model('Guests_Model');
+		$chat_keys = array();
+		foreach ($bookings as $b) {
+			$chat_keys[] = guest_contact_normalize_key(guest_contact_wa_digits((string) $b->CountryCode, (string) $b->CustomerMobile));
+		}
+		$chat_counts = $this->Guests_Model->Read_Chat_History_Counts($chat_keys);
 
 		// NOTE: the per-page "message log" icon lookup (Ghl_Messages_Model::
 		// Phones_With_Messages) was removed from the listing. It scanned the 400k-row
@@ -603,6 +609,7 @@ class Booking extends MY_Controller
 			$row['autocount_status'] = '<span class="font-weight-bold" style="color:' . $autocount_info['color'] . '"' . $tooltip_attr . '>' . $autocount_info['text'] . '</span>';
 
 			// Action dropdown - simplified for AJAX response
+			$booking->ChatHistoryCount = $chat_counts[guest_contact_normalize_key($booking->CustomerMobile)] ?? 0;
 			$row['action'] = $this->build_action_dropdown($booking, $current_url, $is_sales_agent, $sa_as_tc2);
 
 			$data[] = $row;
@@ -643,6 +650,12 @@ class Booking extends MY_Controller
 		$html = '<div class="btn-group">';
 		$html .= '<button type="button" data-toggle="dropdown" class="btn btn-light-primary btn-sm dropdown-toggle" style="padding-left:3px;"></button>';
 		$html .= '<div class="dropdown-menu">';
+
+		$chat_key = guest_contact_normalize_key($booking->CustomerMobile);
+		if (!$sa_as_tc2 && $chat_key !== '' && lc_can_view('customer')) {
+			$chat_count = (int) ($booking->ChatHistoryCount ?? 0);
+			$html .= '<button type="button" class="dropdown-item js-chat-history" style="font-size:11px;" data-dedup-key="' . htmlspecialchars($chat_key, ENT_QUOTES) . '" data-name="' . htmlspecialchars($booking->Customer, ENT_QUOTES) . '">Chat History' . ($chat_count > 0 ? ' (' . $chat_count . ')' : '') . '</button>';
+		}
 
 		if(!$sa_as_tc2 && ($booking->Status != 'Y' || (!$is_sales_agent && $booking->Status == 'Y'))) {
 			$access_control = $this->session->access_control ?? array();
@@ -5933,6 +5946,7 @@ class Booking extends MY_Controller
 		$spreadsheet->getActiveSheet()->getStyle('A1:Y1')->getFill()->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->getStartColor()->setARGB(\PhpOffice\PhpSpreadsheet\Style\Color::COLOR_BLACK);
 		$spreadsheet->getActiveSheet()->getStyle('A1:Y1')->getFont()->getColor()->setARGB(\PhpOffice\PhpSpreadsheet\Style\Color::COLOR_WHITE);
 		$spreadsheet->getActiveSheet()->getStyle('A1:Y1')->getFont()->setBold(true);
+		$pax_counts = $this->Booking_Model->Compute_Pax_Counts_For_Bookings($bookings);
 		if(!empty($bookings)) {
 			$total_subtotal = 0;
 			$total_discount = 0;
@@ -5951,40 +5965,7 @@ class Booking extends MY_Controller
 				} else {
 					$booking->TravelDate = null;
 				}
-				if(!empty($booking->Adult)) {
-					$booking->Adult = $booking->Adult == 1 ? $booking->Adult . ' ADULT ' : $booking->Adult . ' ADULTS ';
-				}
-				if(!empty($booking->Children)) {
-					$booking->Children = $booking->Children == 1 ? $booking->Children . ' CHILD ' : $booking->Children . ' CHILDREN ';
-				}
-				if(!empty($booking->Infant)) {
-					$booking->Infant = $booking->Infant == 1 ? $booking->Infant . ' INFANT ' : $booking->Infant . ' INFANTS ';
-				}
-				if(!empty($booking->Adult) && !empty($booking->Children) && !empty($booking->Infant)) {
-					$booking->PaxNumber = $booking->Adult . '& ' . $booking->Children . '& ' . $booking->Infant;
-				} else {
-					if(!empty($booking->Adult) && empty($booking->Children) && !empty($booking->Infant)) {
-						$booking->PaxNumber = $booking->Adult . '& ' . $booking->Infant;
-					} else {
-						if(!empty($booking->Adult) && !empty($booking->Children) && empty($booking->Infant)) {
-							$booking->PaxNumber = $booking->Adult . '& ' . $booking->Children;
-						} else {
-							if(!empty($booking->Adult) && empty($booking->Children) && empty($booking->Infant)) {
-								$booking->PaxNumber = $booking->Adult;
-							} else {
-								if(empty($booking->Adult) && !empty($booking->Children) && !empty($booking->Infant)) {
-									$booking->PaxNumber = $booking->Children . '& ' . $booking->Infant;
-								} else {
-									if(empty($booking->Adult) && empty($booking->Children) && !empty($booking->Infant)) {
-										$booking->PaxNumber = $booking->Infant;
-									} else {
-										$booking->PaxNumber = $booking->Children;
-									}
-								}
-							}
-						}
-					}
-				}
+				$booking->PaxNumber = booking_pax_label($pax_counts[$booking->BookingID]);
 				$booking->Discount = $booking->Discount == 0.00 ? '' : $booking->Discount;
 				if($booking->LockStatus == 'N' && $booking->Status == 'PTV') {
 					$booking->Status = 'PGL';

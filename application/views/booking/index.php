@@ -314,6 +314,12 @@
 </div>
 
 <?php $this->load->view('partials/message_log_modal'); ?>
+<?php if (lc_can_view('customer')) {
+    $this->load->view('partials/chat_history_modal', array(
+        'chat_history_module' => 'customer',
+        'chat_history_can_edit' => lc_can_edit('customer'),
+    ));
+} ?>
 
 <style>
 /* Hides the lazily-loaded "message log" icon until the page confirms the phone
@@ -840,10 +846,12 @@ function loadMessageLogIcons() {
         var have = (res && res.phones) || {};
         $icons.each(function() {
             var p = String($(this).data('phone') || '');
-            if (have[p]) $(this).removeClass('msg-log-hidden');
+            $(this).toggleClass('msg-log-hidden', !have[p]);
         });
     });
 }
+
+$(document).on('chat-history:changed', loadMessageLogIcons);
 
 // Function to load summary totals via AJAX
 function loadSummaryTotals() {
