@@ -103,7 +103,8 @@ class Costing extends MY_Controller
 
         $sales_by_name = array();
         $sales_names = array();
-        foreach ($this->Costing_Model->Read_Sales_Agents(0, true) as $agent) {
+        // Import names must resolve only to active staff, including in the template.
+        foreach ($this->Costing_Model->Read_Sales_Agents() as $agent) {
             $name = trim((string) $agent['Name']);
             if ($name === '') { continue; }
             $sales_by_name[strtolower($name)] = (int) $agent['AdminID'];

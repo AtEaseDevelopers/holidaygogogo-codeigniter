@@ -79,6 +79,13 @@ class Guest_List extends CI_Controller
 				$_POST['new_passport_copies'] = $new_passport_copy_paths;
 			}
 			
+			$validation_errors = $this->Guest_List_Model->Validate_Submission($booking_id);
+			if (!empty($validation_errors)) {
+				$this->session->set_flashdata('error', 'Please complete all required fields. ' . implode('; ', $validation_errors));
+				redirect(base_url($_SERVER['REQUEST_URI']));
+				return;
+			}
+
 			if($this->Guest_List_Model->Update(false, $booking_id) || !empty($this->input->post('new_guests')) || !empty($this->input->post('deleted_guests'))) {
 				if(!empty($this->input->post('new_guests'))) {
 					$this->Guest_List_Model->Create_Guest($booking_id);

@@ -319,6 +319,39 @@ class Guest_List_Model extends CI_Model
 		));
 	}
 
+	private function Required_Field_Context($booking_id)
+	{
+		$booking = $this->db->select('TravelInsuranceStatus')->where('BookingID', $booking_id)->get('booking')->row();
+		$country_names = array();
+		foreach ($this->db->select('CountryCodeID, Country')->get('country_code')->result() as $country) {
+			$country_names[$country->CountryCodeID] = $country->Country;
+		}
+		return array($booking->TravelInsuranceStatus ?? 'N', $this->Destination_Country_Name($booking_id), $country_names);
+	}
+
+	/** Normal submission only; autosave deliberately accepts unfinished drafts. */
+	function Validate_Submission($booking_id)
+	{
+		$this->load->helper('guest_list_validation');
+		$existing = array();
+		foreach ($this->db->where('BookingID', $booking_id)->where('Status', 'Y')->get('guest_list')->result() as $guest) {
+			$existing[$guest->GuestListID] = $guest;
+		}
+		list($insurance, $destination, $countries) = $this->Required_Field_Context($booking_id);
+		$errors = array();
+		$rows = gl_submission_rows($this->input->post(), $existing);
+		if (empty($rows)) {
+			return array('At least one guest is required.');
+		}
+		foreach ($rows as $i => $row) {
+			$missing = gl_guest_missing_fields($row, $insurance, $destination, $countries);
+			if (!empty($missing)) {
+				$errors[] = 'Guest ' . ($i + 1) . ': ' . implode(', ', $missing);
+			}
+		}
+		return $errors;
+	}
+
 	function Are_All_Guests_Complete($booking_id)
 	{
 		$this->db->where('BookingID', $booking_id);
@@ -354,10 +387,10 @@ class Guest_List_Model extends CI_Model
 			return false;
 		}
 
-		$this->load->helper('guest_complete');
+		$this->load->helper('guest_list_validation');
+		list($insurance, $destination, $countries) = $this->Required_Field_Context($booking_id);
 		foreach ($guests as $guest) {
-			// Contact (Email/Mobile/CountryCode) is optional for child guests.
-			if (!guest_row_is_complete($guest)) {
+			if (!empty(gl_guest_missing_fields($guest, $insurance, $destination, $countries))) {
 				return false;
 			}
 		}

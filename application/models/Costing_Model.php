@@ -893,8 +893,7 @@ class Costing_Model extends CI_Model
      *
      * @param int  $keep_admin_id admin to include regardless of status (0 = none)
      * @param bool $include_deactivated when true, also list deactivated ('D')
-     *             staff — used by the export/import name→id mapping so a round-trip
-     *             of a package assigned to a since-deactivated person still resolves.
+     *             staff. Imports use the default active-only list.
      * @return array list of ['AdminID','Name','Mobile','CountryCode']
      */
     public function Read_Sales_Agents($keep_admin_id = 0, $include_deactivated = false)

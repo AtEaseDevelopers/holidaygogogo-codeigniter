@@ -1107,6 +1107,7 @@
 				});
 				$('input[name="new_guests"]').val(new_guests);
 			}
+			$('input[name="guests[]"]').filter(function() { return this.value == guest_list_id; }).remove();
 			$(`#guest-${guest_list_id}`).remove();
 		}
 
@@ -1118,8 +1119,7 @@
 			return $opt.length ? $opt.val() : '';
 		}
 
-		$('input[type="submit"]').click(function() {
-			$('#form').off('submit').on('submit', function(event) {
+		$('#form').on('submit.guestValidation', function(event) {
 				event.preventDefault();
 				const swalWithBootstrapButtons = Swal.mixin({
 					customClass: {
@@ -1196,7 +1196,7 @@
 							}
 						});
 
-						// Validate: if any field has a value for a guest, all required fields must be filled
+						// Validate every submitted guest, including blank cards.
 						var validation_errors = [];
 						var guest_counter = 1;
 
@@ -1204,21 +1204,19 @@
 						$('input[name="guests[]"]').each(function() {
 							var gid = $(this).val();
 							if ($(`#guest-${gid}`).length == 0) return; // skip deleted existing guests
-							var name = $(`#name-${gid}`).val();
-							var last_name = $(`#last-name-${gid}`).val();
+							var name = $.trim($(`#name-${gid}`).val() || "");
+							var last_name = $.trim($(`#last-name-${gid}`).val() || "");
 							var gender = selectedOptionValue(`#gender-${gid}`);
-							var dob = $(`#date_of_birth-${gid}`).val();
-							var email = $(`#email-${gid}`).val();
+							var dob = $.trim($(`#date_of_birth-${gid}`).val() || "");
+							var email = $.trim($(`#email-${gid}`).val() || "");
 							var country_code = $(`#country_code-${gid}`).val();
-							var mobile = $(`#mobile-${gid}`).val();
-							var identification_number = $(`#identification_number-${gid}`).val();
+							var mobile = $.trim($(`#mobile-${gid}`).val() || "");
+							var identification_number = $.trim($(`#identification_number-${gid}`).val() || "");
 							var nationality_text = $(`#nationality-${gid} option:selected`).text().toUpperCase();
 							// Contact (Email/Mobile/Country Code) is optional for child guests
 							var is_child = ($(`#type-${gid}`).val() == 'CHILD');
 
-							var has_any = (name != '' || last_name != '' || (gender != '' && gender != null) || dob != '' || email != '' || mobile != '');
-
-							if (has_any) {
+							{
 								var missing = [];
 								if (name == '') missing.push('First Name');
 								if (last_name == '') missing.push('Last Name');
@@ -1239,6 +1237,14 @@
 								if ($(`#state-${gid}`).val() == '') missing.push('State');
 								if (selectedOptionValue(`#country-${gid}`) == '') missing.push('Country');
 								<?php } ?>
+
+								$(`#guest-${gid}`).find(':input[required]').each(function() {
+									if (this.type === 'file' && $(this).closest('.card').find('input[name="existing_passport_copies[]"], input[name="new_passport_copies[]"]').filter(function() { return $.trim(this.value) !== ''; }).length) return;
+									if ($.trim($(this).val() || '') === '') {
+										var label = $(this).closest('.form-group, .col-md-6').find('label').first().text().replace(/\*/g, '').trim();
+										if (label && missing.indexOf(label) === -1) missing.push(label);
+									}
+								});
 
 								if (missing.length > 0) {
 									validation_errors.push('Guest ' + guest_counter + ': ' + missing.join(', '));
@@ -1250,21 +1256,19 @@
 						// Validate new guests
 						$.each(new_guests, function(index, gid) {
 							if ($(`#guest-${gid}`).length == 0) return; // skip deleted new guests
-							var name = $(`#name-${gid}`).val();
-							var last_name = $(`#last-name-${gid}`).val();
+							var name = $.trim($(`#name-${gid}`).val() || "");
+							var last_name = $.trim($(`#last-name-${gid}`).val() || "");
 							var gender = selectedOptionValue(`#gender-${gid}`);
-							var dob = $(`#date_of_birth-${gid}`).val();
-							var email = $(`#email-${gid}`).val();
+							var dob = $.trim($(`#date_of_birth-${gid}`).val() || "");
+							var email = $.trim($(`#email-${gid}`).val() || "");
 							var country_code = $(`#country_code-${gid}`).val();
-							var mobile = $(`#mobile-${gid}`).val();
-							var identification_number = $(`#identification_number-${gid}`).val();
+							var mobile = $.trim($(`#mobile-${gid}`).val() || "");
+							var identification_number = $.trim($(`#identification_number-${gid}`).val() || "");
 							var nationality_text = $(`#nationality-${gid} option:selected`).text().toUpperCase();
 							// Contact (Email/Mobile/Country Code) is optional for child guests
 							var is_child = ($(`#type-${gid}`).val() == 'CHILD');
 
-							var has_any = (name != '' || last_name != '' || (gender != '' && gender != null) || dob != '' || email != '' || mobile != '');
-
-							if (has_any) {
+							{
 								var missing = [];
 								if (name == '') missing.push('First Name');
 								if (last_name == '') missing.push('Last Name');
@@ -1285,6 +1289,14 @@
 								if ($(`#state-${gid}`).val() == '') missing.push('State');
 								if (selectedOptionValue(`#country-${gid}`) == '') missing.push('Country');
 								<?php } ?>
+
+								$(`#guest-${gid}`).find(':input[required]').each(function() {
+									if (this.type === 'file' && $(this).closest('.card').find('input[name="existing_passport_copies[]"], input[name="new_passport_copies[]"]').filter(function() { return $.trim(this.value) !== ''; }).length) return;
+									if ($.trim($(this).val() || '') === '') {
+										var label = $(this).closest('.form-group, .col-md-6').find('label').first().text().replace(/\*/g, '').trim();
+										if (label && missing.indexOf(label) === -1) missing.push(label);
+									}
+								});
 
 								if (missing.length > 0) {
 									validation_errors.push('Guest ' + guest_counter + ': ' + missing.join(', '));
@@ -1302,7 +1314,6 @@
 								html: validation_errors.join('<br>'),
 								showConfirmButton: true
 							});
-							$('#form').off('submit');
 							return;
 						}
 
@@ -1316,8 +1327,8 @@
 							showCancelButton: true
 						}).then((action) => {
 							if(action.isConfirmed) {
-								$('#form').unbind('submit');
-								$('#form').submit();
+								if (typeof releaseLock === 'function') releaseLock();
+								HTMLFormElement.prototype.submit.call(document.getElementById('form'));
 							}
 						});
 					},
@@ -1325,7 +1336,6 @@
 						Display_Message('<?php echo base_url('assets/image/sweetalert.jpg') ?>', 'Guest List Could Not Be Updated', null);
 					}
 				});
-			});
 		});
 		
 		<?php if($guest_lists[0]->LockStatus == 'N') { ?>
@@ -1629,8 +1639,8 @@
 			});
 
 			// Release lock on form submit
-			$('#form').on('submit', function() {
-				releaseLock();
+			$('#form').on('submit', function(event) {
+				if (!event.isDefaultPrevented()) releaseLock();
 			});
 
 			// Release lock on page unload (keep for safety)
