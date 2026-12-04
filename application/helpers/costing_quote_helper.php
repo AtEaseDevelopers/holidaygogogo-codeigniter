@@ -130,38 +130,19 @@ if (!function_exists('costing_quote_hotel_title_presets')) {
     }
 }
 
-if (!function_exists('costing_quote_hotel_title_label_options')) {
-    /**
-     * Choices for the first ("row header") column title of the hotel pricing table
-     * (5 Oct 2026 feedback): a package can label that column either "Hotel" or
-     * "Room Type", depending on how the quotation is being sold.
-     *
-     * @return string[]
-     */
-    function costing_quote_hotel_title_label_options()
-    {
-        return array('Hotel', 'Room Type');
-    }
-}
-
 if (!function_exists('costing_quote_normalize_hotel_title_label')) {
     /**
-     * Normalise the first-column title choice to one of the known options,
-     * defaulting to "Hotel" for blank / unknown / legacy values.
+     * Keep a custom first-column title within the stored VARCHAR(40) limit,
+     * defaulting to "Hotel" for blank / legacy values.
      *
      * @param mixed $value
      * @return string
      */
     function costing_quote_normalize_hotel_title_label($value)
     {
-        $value = trim((string) $value);
-        $options = costing_quote_hotel_title_label_options();
-        foreach ($options as $option) {
-            if (strcasecmp($value, $option) === 0) {
-                return $option;
-            }
-        }
-        return $options[0];
+        $value = is_scalar($value) ? trim((string) $value) : '';
+        if ($value === '') { return 'Hotel'; }
+        return function_exists('mb_substr') ? mb_substr($value, 0, 40, 'UTF-8') : substr($value, 0, 40);
     }
 }
 

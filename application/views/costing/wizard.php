@@ -770,12 +770,8 @@ $no_multiply_category_codes = $CI->Costing_Category_Model->Read_No_Multiply_Code
                 <div class="row">
                     <div class="col-md-6 mb-4">
                         <label class="font-weight-bold mb-1">First column title</label>
-                        <select class="form-control" name="quote_hotel_title_label" id="cw-hotel-title-label">
-                            <?php foreach (costing_quote_hotel_title_label_options() as $opt) { ?>
-                                <option value="<?php echo html_escape($opt); ?>" <?php echo ($hotel_title_label === $opt) ? 'selected' : ''; ?>><?php echo html_escape($opt); ?></option>
-                            <?php } ?>
-                        </select>
-                        <small class="text-muted">Heading of the first column on the quotation (Hotel or Room Type).</small>
+                        <input type="text" class="form-control" name="quote_hotel_title_label" id="cw-hotel-title-label" value="<?php echo html_escape($hotel_title_label); ?>" maxlength="40" placeholder="e.g. Hotel or Room Type">
+                        <small class="text-muted">Heading of the first column on the quotation. Leave blank to use Hotel (maximum 40 characters).</small>
                     </div>
                     <div class="col-md-6 mb-4">
                         <label class="font-weight-bold mb-1 d-block">Single Supplement</label>
@@ -2143,7 +2139,7 @@ jQuery(function () {
     var singleToggle = document.getElementById('cw-hotel-single-toggle');
 
     function renderHotels() {
-        var firstLabel = titleLabelSel ? titleLabelSel.value : 'Hotel';
+        var firstLabel = titleLabelSel ? (titleLabelSel.value.trim() || 'Hotel') : 'Hotel';
         var singleStyle = S.showSingleSupp ? '' : 'display:none;';
         var ths = '<tr><th>' + esc(firstLabel) + '</th>';
         S.columns.forEach(function (label, c) {
@@ -2181,7 +2177,7 @@ jQuery(function () {
         if (rmRow) { readHotels(); S.hotels.splice(+rmRow.getAttribute('data-i'), 1); if (!S.hotels.length) { S.hotels = [blankHotel()]; } renderHotels(); return; }
     });
     document.getElementById('cw-hotel-add').addEventListener('click', function () { readHotels(); S.hotels.push(blankHotel()); renderHotels(); });
-    if (titleLabelSel) { titleLabelSel.addEventListener('change', function () { readHotels(); renderHotels(); }); }
+    if (titleLabelSel) { titleLabelSel.addEventListener('input', function () { readHotels(); renderHotels(); }); }
     if (singleToggle) { singleToggle.addEventListener('change', function () { readHotels(); S.showSingleSupp = singleToggle.checked; renderHotels(); }); }
     document.getElementById('cw-hotel-addcol').addEventListener('click', function () { readHotels(); S.columns.push(''); S.columnPcts.push(''); S.hotels.forEach(function (h) { h.prices.push(''); }); renderHotels(); });
 

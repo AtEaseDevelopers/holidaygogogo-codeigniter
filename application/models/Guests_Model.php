@@ -6,6 +6,19 @@ class Guests_Model extends CI_Model
 	// or 'all' (campaign picker, both). Set once per request by the controller.
 	private $mode = 'guest';
 
+	/** One visibility policy for manual listing, count, export and record lookup. */
+	private function Lead_Source_Scope($mode)
+	{
+		$level = (int) $this->session->userdata('level');
+		$admin_id = (int) $this->session->userdata('admin_id');
+		$team_ids = array();
+		if ($mode === 'manual' && in_array($level, array(25, 40, 45), true)) {
+			$this->load->helper('team_scope');
+			$team_ids = team_member_ids_from_db($this->db, $admin_id);
+		}
+		return guest_list_ghl_lead_source_scope($mode, $level, $admin_id, $team_ids);
+	}
+
 	// > 0 when the campaign audience picker is reading for a specific campaign
 	// being edited: every listing branch then drops people opted out of THAT
 	// campaign's picker (campaign_hidden_guests row for this id). 0 = off (normal
@@ -513,16 +526,9 @@ class Guests_Model extends CI_Model
 			$ghl_where .= $chg_sql;
 			foreach($chg_par as $p) { $g_params[] = $p; }
 
-			// Split the shared GHL branch between its two pages, and enforce the
-			// Manual Leads page's per-creator privacy: mode 'ghl' hides manual rows,
-			// mode 'manual' keeps only manual rows and (for non view-all roles)
-			// restricts to the viewer's own created leads. See the pure helper for
-			// the exact predicate + bound params.
-			list($ls_sql, $ls_params) = guest_list_ghl_lead_source_scope(
-				$this->mode,
-				$this->session->userdata('level'),
-				$this->session->userdata('admin_id')
-			);
+			// Split the shared GHL branch between its two pages: manual leads use
+			// own/team creator visibility; GHL excludes manual rows.
+			list($ls_sql, $ls_params) = $this->Lead_Source_Scope($this->mode);
 			if($ls_sql !== '') {
 				$ghl_where .= $ls_sql;
 				foreach($ls_params as $p) { $g_params[] = $p; }
@@ -2346,11 +2352,7 @@ GROUP BY mm.merge_key";
 		if ($dedup_key === '') {
 			return null;
 		}
-		list($scope_sql, $scope_params) = guest_list_ghl_lead_source_scope(
-			'manual',
-			$this->session->userdata('level'),
-			$this->session->userdata('admin_id')
-		);
+		list($scope_sql, $scope_params) = $this->Lead_Source_Scope('manual');
 		// A contact key can belong to several manual leads. New row actions pass
 		// the record ID as well; never fall back to a different record if invalid.
 		if ($lead_id !== null) {

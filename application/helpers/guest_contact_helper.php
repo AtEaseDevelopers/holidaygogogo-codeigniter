@@ -915,9 +915,9 @@ if (!function_exists('guest_list_ghl_lead_source_scope')) {
      * lead pages, plus per-creator privacy on the Manual Leads page:
      *   - mode 'ghl'    → synced leads only; hide hand-entered rows
      *                     ("moved out" to the Manual Leads page).
-     *   - mode 'manual' → hand-entered rows only; and unless the viewer is a
-     *                     view-all role (Owner 10 / Team Lead 25 / Marketing 60),
-     *                     restrict to the leads THEY created (gc.created_by = ?).
+     *   - mode 'manual' → hand-entered rows only; Team Lead (25), OP (40) and
+     *                     OP Team Lead (45) see their team's created leads.
+     *                     Owner (10) / Marketing (60) see all; others see own.
      *   - anything else ('all' campaign picker) → no filter (keeps both sources).
      *
      * Pure (no DB/session): the caller passes the viewer's level + admin id, so
@@ -926,9 +926,10 @@ if (!function_exists('guest_list_ghl_lead_source_scope')) {
      * @param string   $mode     'ghl', 'manual' or other.
      * @param int|null $level    the viewer's role level.
      * @param int|null $admin_id the viewer's admin id.
+     * @param int[]    $team_ids resolved team members (defaults to self only).
      * @return array{0:string,1:array} [sql_fragment, bound_params]
      */
-    function guest_list_ghl_lead_source_scope($mode, $level, $admin_id)
+    function guest_list_ghl_lead_source_scope($mode, $level, $admin_id, $team_ids = array())
     {
         if ($mode === 'ghl') {
             // Manual leads live on their own page now — exclude them here.
@@ -937,9 +938,12 @@ if (!function_exists('guest_list_ghl_lead_source_scope')) {
 
         if ($mode === 'manual') {
             $sql = " AND gc.lead_source = 'manual' ";
-            // Owner / Team Lead / Marketing see every manual lead; everyone else
-            // sees only the ones they created.
-            if (!in_array((int) $level, array(10, 25, 60), true)) {
+            if (in_array((int) $level, array(25, 40, 45), true)) {
+                $ids = array_values(array_unique(array_merge(array((int) $admin_id), array_map('intval', $team_ids))));
+                $sql .= ' AND gc.created_by IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ';
+                return array($sql, $ids);
+            }
+            if (!in_array((int) $level, array(10, 60), true)) {
                 $sql .= " AND gc.created_by = ? ";
                 return array($sql, array((int) $admin_id));
             }

@@ -4,8 +4,8 @@ require FCPATH.'vendor/autoload.php'; // PhpSpreadsheet for the bulk-upload temp
  * Manual Leads page — hand-entered ("Manual") leads live here on their own page,
  * separate from GHL Leads for control + privacy. It reuses the Guest List view
  * and model (locked to mode 'manual' via Set_Mode) so it shares the GHL Leads
- * layout, but reads only lead_source='manual' rows and — for everyone except
- * Owner/Team Lead/Marketing — only the leads the viewer created (see
+ * layout, but reads only lead_source='manual' rows with own/team creator
+ * visibility (Owner/Marketing retain full visibility; see
  * Guests_Model::Build_Branches + guest_list_ghl_lead_source_scope).
  */
 class Manual_Leads extends MY_Controller
