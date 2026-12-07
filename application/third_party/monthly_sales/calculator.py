@@ -194,6 +194,7 @@ def load_catalog(rows, issues, database=False):
         else:
             catalog[code] = {'code': code, 'name': str(r.get('NAME') or '').strip(),
                              'category': str(r.get('CATEGORY') or '').strip(),
+                             'category_state': norm(r.get('CATEGORY STATE')),
                              'supplier': str(r.get('SUPPLIER') or '').strip()}
     return catalog
 
@@ -253,7 +254,7 @@ def load_bookings(rows, catalog, issues):
 
 
 def payments_by_period(rows, target, cfg, issues, database=False):
-    all_items, unmatched_months, bad_types, duplicates = [], Counter(), set(), {}
+    all_items, unmatched_months, duplicates = [], Counter(), {}
     counts = Counter()
     rejected = set()
     out_of_period_payments = []
@@ -284,19 +285,6 @@ def payments_by_period(rows, target, cfg, issues, database=False):
             counts['unapproved_rows_excluded'] += 1
             continue
         typ = norm(r.get('PAYMENT TYPE'))
-        if typ in cfg['payment_types_customer_in']:
-            kind = 'customer_in'
-        elif typ in cfg['payment_types_customer_refund']:
-            kind = 'customer_refund'
-        elif typ in cfg['payment_types_supplier_refund']:
-            kind = 'supplier_refund'
-        elif any(typ.startswith(prefix) for prefix in cfg['payment_types_supplier_out_prefix']):
-            kind = 'supplier_out'
-        elif typ in cfg['payment_types_fees']:
-            kind = 'fees'
-        else:
-            bad_types.add(typ or '<blank>')
-            continue
         try:
             inc = mval(r.get('PAYMENT IN'), ZERO) or ZERO
             out = mval(r.get('PAYMENT OUT'), ZERO) or ZERO
@@ -307,14 +295,27 @@ def payments_by_period(rows, target, cfg, issues, database=False):
             reject('NEGATIVE_PAYMENT_AMOUNT', 'Use positive PAYMENT IN/OUT with explicit payment type', r)
             if database:
                 continue
-        if kind in ('customer_in', 'supplier_refund') and (inc <= 0 or out != 0):
-            reject('PAYMENT_DIRECTION_ERROR', 'Expected only PAYMENT IN', r, type=typ)
-            if database:
-                continue
-        if kind in ('customer_refund', 'supplier_out', 'fees') and (out <= 0 or inc != 0):
-            reject('PAYMENT_DIRECTION_ERROR', 'Expected only PAYMENT OUT', r, type=typ)
-            if database:
-                continue
+        if not ((inc > ZERO and out == ZERO) or (out > ZERO and inc == ZERO)):
+            reject('PAYMENT_DIRECTION_ERROR', 'Enter an amount in either PAYMENT IN or PAYMENT OUT, not both.', r, type=typ)
+            continue
+        incoming = inc > ZERO
+        # Direction determines the cash effect; labels only group the movement.
+        if incoming:
+            if typ in cfg['payment_types_customer_in']:
+                kind = 'customer_in'
+            elif typ in cfg['payment_types_supplier_refund'] or any(typ.startswith(prefix) for prefix in cfg['payment_types_supplier_out_prefix']):
+                kind = 'supplier_refund'
+            else:
+                kind = 'other_in'
+        else:
+            if typ in cfg['payment_types_customer_refund'] or typ in cfg['payment_types_customer_in']:
+                kind = 'customer_refund'
+            elif any(typ.startswith(prefix) for prefix in cfg['payment_types_supplier_out_prefix']) or typ in cfg['payment_types_supplier_refund']:
+                kind = 'supplier_out'
+            elif typ in cfg['payment_types_fees']:
+                kind = 'fees'
+            else:
+                kind = 'other_out'
         tx_id = norm(r.get('AUTOCOUNT REFERENCE')) or norm(r.get('REFERENCE NUMBER'))
         if not tx_id:
             reject('PAYMENT_STABLE_ID_MISSING',
@@ -322,7 +323,7 @@ def payments_by_period(rows, target, cfg, issues, database=False):
             continue
         ident = tx_id
         record = {'id': ident, 'date': date, 'booking_id': norm(r.get('BOOKING NUMBER')),
-                  'kind': kind, 'payment_type': typ, 'amount': inc if kind in ('customer_in', 'supplier_refund') else out}
+                  'kind': kind, 'payment_type': typ, 'amount': inc if incoming else out}
         if database:
             record['payment_id'] = r['_row']
         if tx_id and tx_id in duplicates:
@@ -339,8 +340,6 @@ def payments_by_period(rows, target, cfg, issues, database=False):
     if rejected:
         all_items = [record for record in all_items if record['id'] not in rejected]
         counts['invalid_payment_rows_excluded'] += len(rejected)
-    if bad_types:
-        issues.append(issue('UNRECOGNISED_PAYMENT_TYPES', 'error', 'Classify payment types explicitly before reporting', types=sorted(bad_types)))
     if unmatched_months and cfg['require_strict_monthly_payment_export']:
         issues.append(issue('PAYMENT_PERIOD_MISMATCH', 'warning' if database else 'error',
                             'Payment input contains transactions outside the report month.' if database
@@ -394,17 +393,13 @@ def destination(b, cfg):
     return b['destination_raw'].title() if raw else 'Unknown'
 
 
-def region(b, ptype, cfg):
-    if ptype in {'Flight ticket', 'Holiday voucher'}:
-        return 'Other'
-    raw = norm(b['destination_raw'])
-    if any(k in raw for k in cfg['cruise_tokens']):
-        return 'Cruise'
-    # Booking destination is the most reliable geography; product CATEGORY is a fallback only.
-    if any(k in raw for k in cfg['malaysia_location_tokens']):
-        return 'Malaysia'
-    if any(k in raw for k in cfg['overseas_location_tokens']):
-        return 'Overseas'
+def region(b, catalog, cfg):
+    # Attribute the booking once, preferring its primary product's category state.
+    primary = product_primary(b, catalog, cfg)
+    for code in [primary] + [code for code in b['codes'] if code != primary]:
+        state = catalog.get(code, {}).get('category_state')
+        if state:
+            return state
     return 'Unknown'
 
 
@@ -443,11 +438,11 @@ def compute_cash_margin(states, all_payments_for_booking, unmatched_ids, cfg):
     """
     buckets = defaultdict(lambda: {'ids': set(), 'customer_cash_in': ZERO,
              'customer_refunded': ZERO, 'supplier_paid': ZERO,
-             'supplier_refunded': ZERO, 'allocated_fees': ZERO})
+             'supplier_refunded': ZERO, 'allocated_fees': ZERO, 'other_in': ZERO, 'other_out': ZERO})
     included = set()
     excluded_unconfirmed = set()
     excluded_cancelled = set()
-    payment_kinds = {'customer_in','customer_refund','supplier_out','supplier_refund','fees'}
+    payment_kinds = {'customer_in','customer_refund','supplier_out','supplier_refund','fees','other_in','other_out'}
     for bid, payments in all_payments_for_booking.items():
         if not payments:
             continue
@@ -455,6 +450,9 @@ def compute_cash_margin(states, all_payments_for_booking, unmatched_ids, cfg):
         status = state.get('status')
         if state.get('cancelled_at') or status == 'Cancelled' or norm(state.get('raw_status')) in cfg['status_cancelled']:
             excluded_cancelled.add(bid)
+            continue
+        if 'confirmation_date' in state and (not state['confirmation_date'] or month(state['confirmation_date']) > month(payments[0]['date'])):
+            excluded_unconfirmed.add(bid)
             continue
         if not state.get('confirmed_at') and status != 'Completed' and norm(state.get('raw_status')) not in cfg['status_completed']:
             excluded_unconfirmed.add(bid)
@@ -471,7 +469,7 @@ def compute_cash_margin(states, all_payments_for_booking, unmatched_ids, cfg):
             amount = pay['amount']
             key = {'customer_in':'customer_cash_in', 'customer_refund':'customer_refunded',
                    'supplier_out':'supplier_paid', 'supplier_refund':'supplier_refunded',
-                   'fees':'allocated_fees'}[k]
+                   'fees':'allocated_fees', 'other_in':'other_in', 'other_out':'other_out'}[k]
             bucket[key] += amount
 
     result=[]
@@ -479,9 +477,10 @@ def compute_cash_margin(states, all_payments_for_booking, unmatched_ids, cfg):
     for name,v in sorted(buckets.items()):
         receipts=v['customer_cash_in']-v['customer_refunded']
         supplier=v['supplier_paid']-v['supplier_refunded']
-        cash_profit=receipts-supplier-v['allocated_fees']
+        other_net=v['other_in']-v['other_out']
+        cash_profit=receipts-supplier-v['allocated_fees']+other_net
         for key,numval in [('net_customer_receipts',receipts),('net_supplier_payments',supplier),
-                           ('allocated_fees',v['allocated_fees']),('cash_profit',cash_profit)]:
+                           ('allocated_fees',v['allocated_fees']),('other_net_cash',other_net),('cash_profit',cash_profit)]:
             totals[key]+=numval
         result.append({'name':name, 'bookings':len(v['ids']),
                        'included_bookings':len(v['ids']),
@@ -489,6 +488,7 @@ def compute_cash_margin(states, all_payments_for_booking, unmatched_ids, cfg):
                        'net_customer_receipts':num(receipts),
                        'net_supplier_payments':num(supplier),
                        'allocated_fees':num(v['allocated_fees']),
+                       'other_net_cash':num(other_net),
                        'profit':num(cash_profit),
                        'margin_pct':round(float(cash_profit/receipts*100),2) if receipts>ZERO else None,
                        'margin_status':'cash_flow' if receipts>ZERO else 'undefined_no_positive_receipts',
@@ -497,13 +497,13 @@ def compute_cash_margin(states, all_payments_for_booking, unmatched_ids, cfg):
     profitability = {'destination_margin':result,
             'included_booking_count':len(included),
             'destinations_included':len(result),
-            'totals':{k:num(totals[k]) for k in ('net_customer_receipts','net_supplier_payments','allocated_fees','cash_profit')}
+            'totals':{k:num(totals[k]) for k in ('net_customer_receipts','net_supplier_payments','allocated_fees','other_net_cash','cash_profit')}
               | {'margin_pct':round(float(totals['cash_profit']/totals['net_customer_receipts']*100),2) if totals['net_customer_receipts']>ZERO else None},
             'excluded':{'unconfirmed_booking_count':len(excluded_unconfirmed),
                         'cancelled_booking_count':len(excluded_cancelled),
                         'unmatched_payment_booking_ids':len(unmatched_ids)},
-            'basis':'approved booking-linked customer and supplier cash movements DURING the report month',
-            'eligibility':'completed or confirmed by approved customer receipt; cancelled bookings excluded',
+            'basis':'all approved booking-linked payment types, signed by payment in/out, DURING the report month',
+            'eligibility':'BC Title confirmed by the payment month for database reports; cancelled bookings excluded',
             'limitations':'Cash-flow margin only, not accounting revenue or final tour profit. Customer and supplier payment timing can differ. Only bookings with matched approved payment movements are included; report number of included bookings. Booking PROFIT estimate is deliberately ignored.'}
     return profitability, sorted(excluded_unconfirmed)
 
@@ -530,6 +530,61 @@ def unique_price_changes(changes):
                 continue
             seen.add(key)
         yield change
+
+
+def title_entries(row):
+    """Dated BC-title entries, including the title at booking creation."""
+    changes = sorted((c for c in row['changes'] if c['field'] == 'BookingConfirmationTitle'),
+                     key=lambda c: c['changed_at'])
+    initial = norm(changes[0]['old_value'] if changes else row.get('BookingConfirmationTitle'))
+    entries = [(row['booked_on'] + ' 00:00:00', initial)] if initial else []
+    for change in changes:
+        title = norm(change['new_value'])
+        if title != norm(change['old_value']):
+            entries.append((change['changed_at'], title))
+    return entries
+
+
+def confirmation_date(row):
+    return next((at[:10] for at, title in title_entries(row) if title == 'BOOKING CONFIRMATION'), None)
+
+
+def document_stage_totals(snapshot, target, issues):
+    result = {key: {'amount': 0.0, 'bookings': 0, 'records': []}
+              for key in ('quotation', 'proforma_invoice')}
+    titles = {'QUOTATION': 'quotation', 'PROFORMA INVOICE': 'proforma_invoice'}
+    numbers = Counter(norm(row['BookingNumber']) for row in snapshot['bookings'])
+    for row in snapshot['bookings']:
+        number = norm(row['BookingNumber'])
+        if not number or numbers[number] > 1:
+            continue
+        selected = {}
+        for at, title in title_entries(row):
+            if month(at) == target and title in titles:
+                selected[titles[title]] = at
+        for key, at in selected.items():
+            try:
+                value = mval(row['NetTotal'])
+                # Use the contract value at the end of the stage-entry day.
+                for change in reversed(list(unique_price_changes(row['changes']))):
+                    if change['field'] != 'NetTotal' or change['changed_at'][:10] <= at[:10]:
+                        continue
+                    old, new = mval(change['old_value']), mval(change['new_value'])
+                    if old is None or new is None or new != value:
+                        raise ValueError('Incomplete price history')
+                    value = old
+                if value is None or value < ZERO:
+                    raise ValueError('Invalid stage amount')
+            except ValueError:
+                issues.append(issue('DOCUMENT_VALUE_HISTORY_INCOMPLETE', 'warning',
+                                    'A quotation or proforma amount could not be verified from its price history.',
+                                    booking_number=number, excluded_record=True))
+                continue
+            result[key]['records'].append({'booking_number': number, 'date': at[:10], 'amount': num(value)})
+    for item in result.values():
+        item['amount'] = num(sum((mval(r['amount']) for r in item['records']), ZERO))
+        item['bookings'] = len(item['records'])
+    return result
 
 
 def database_rows(snapshot, target, cfg, issues):
@@ -565,10 +620,7 @@ def database_rows(snapshot, target, cfg, issues):
             excluded_bookings.add(booking_id)
             continue
         issue_start = len(issues)
-        receipt = row['first_receipt']
-        if row.get('undated_receipt') and (not receipt or receipt >= start):
-            issues.append(issue('FIRST_RECEIPT_DATE_UNPROVEN', 'error',
-                                'An approved customer receipt with no date prevents confirming the first receipt month.'))
+        confirmed_on = confirmation_date(row)
         cancellation_changes = [e for e in row['changes'] if e['field'] == 'CancelStatus']
         cancellations = [e for e in cancellation_changes if month(e['changed_at']) == target]
         future_cancellations = [e for e in cancellation_changes if month(e['changed_at']) > target]
@@ -577,18 +629,18 @@ def database_rows(snapshot, target, cfg, issues):
         prior_cancellations = [e for e in cancellation_changes if e['changed_at'] < start]
         cancelled_before = bool(prior_cancellations and prior_cancellations[-1]['new_value'] == 'Y')
         cancel_date = (prior_cancellations[-1]['changed_at'][:10] if cancelled_before else None)
-        if receipt and (len(cancellations) > 1 or any(e['new_value'] != 'Y' for e in cancellations)):
+        if confirmed_on and (len(cancellations) > 1 or any(e['new_value'] != 'Y' for e in cancellations)):
             issues.append(issue('CANCELLATION_SEQUENCE_UNSUPPORTED', 'error',
-                                'A paid booking has multiple cancellation changes or a reactivation this month.'))
+                                'A confirmed booking has multiple cancellation changes or a reactivation this month.'))
         if cancellations and cancelled:
             cancel_date = cancellations[-1]['changed_at'][:10]
-            if receipt and receipt <= cancel_date:
+            if confirmed_on and confirmed_on <= cancel_date:
                 issues.append(issue('CANCELLATION_FEE_MISSING', 'error',
-                                    'A paid booking was cancelled this month without a recorded retained fee.'))
-        elif cancelled and not cancelled_before and receipt:
+                                    'A confirmed booking was cancelled this month without a recorded retained fee.'))
+        elif cancelled and not cancelled_before and confirmed_on:
             issues.append(issue('CANCELLATION_DATE_MISSING', 'error',
-                                'A paid booking linked to this month has no reliable cancellation date.'))
-        cancelled_before_receipt = bool(cancel_date and receipt and cancel_date < receipt)
+                                'A confirmed booking linked to this month has no reliable cancellation date.'))
+        cancelled_before_confirmation = bool(cancel_date and confirmed_on and cancel_date < confirmed_on)
 
         # Reverse future edits from the live total so they don't change an older report.
         try:
@@ -605,8 +657,8 @@ def database_rows(snapshot, target, cfg, issues):
                  if e['field'] == 'NetTotal' and e['changed_at'] >= start]
         # A value is needed for this month's first booking sale, or for a dated
         # amendment to a previously confirmed booking. Cash uses payment amounts.
-        needs_value = receipt and not cancelled_before and not cancelled_before_receipt and (
-            receipt >= start or any(month(e['changed_at']) == target for e in edits)
+        needs_value = confirmed_on and not cancelled_before and not cancelled_before_confirmation and (
+            confirmed_on >= start or any(month(e['changed_at']) == target for e in edits)
         )
         in_month = []
         for edit in reversed(edits if needs_value else []):
@@ -633,11 +685,10 @@ def database_rows(snapshot, target, cfg, issues):
             status = future_status['old_value']
         adjustment = None
         for date, old_value, new_value in reversed(in_month):
-            if date <= receipt:
-                if date == receipt:
-                    issues.append(issue('RECEIPT_DAY_BOOKING_VALUE', 'warning',
-                                        'Booked sales use the end-of-day contract value when a receipt and a price change share a date.',
-                                        booking_number=booking_id, event_date=date))
+            if not confirmed_on:
+                break
+            if date <= confirmed_on:
+                # Confirmation-day price changes use their end-of-day value.
                 net_total = new_value
             else:
                 # Consecutive, reconciled changes telescope to their net effect for the month.
@@ -651,20 +702,16 @@ def database_rows(snapshot, target, cfg, issues):
             'DESTINATION': row['destination'], 'SOURCE': row['source'],
             'SALES AGENT 1': row['agent1'], 'SALES AGENT 2': row['agent2'], 'TAG': row['team'],
             'CANCELLATION DATE': cancel_date if cancelled else None,
-            'CANCELLATION FEE RETAINED': '0' if cancel_date and (not receipt or cancelled_before_receipt) else None,
+            'CANCELLATION FEE RETAINED': '0' if cancel_date and (not confirmed_on or cancelled_before_confirmation) else None,
             'ADJUSTMENT DATE': adjustment[0] if adjustment else None,
             'REVISED NET TOTAL': str(adjustment[1]) if adjustment else None,
         })
-        if receipt and (receipt < start or cancelled_before_receipt):
+        if confirmed_on and (confirmed_on < start or cancelled_before_confirmation):
             opening[booking_id] = {
-                'confirmed_at': receipt if receipt < start and not cancelled_before_receipt else None,
-                'cancelled_at': cancel_date if cancelled_before_receipt or cancelled_before else None,
+                'confirmed_at': confirmed_on if confirmed_on < start and not cancelled_before_confirmation else None,
+                'cancelled_at': cancel_date if cancelled_before_confirmation or cancelled_before else None,
             }
 
-    supported = set(cfg['payment_types_customer_in'] + cfg['payment_types_customer_refund']
-                    + cfg['payment_types_supplier_refund'] + cfg['payment_types_fees'])
-    unknown_types = set()
-    unknown_payment_ids = []
     for row in snapshot['payments']:
         date = row['paid_on']
         booking_number = booking_numbers.get(str(row['BookingID']))
@@ -674,26 +721,19 @@ def database_rows(snapshot, target, cfg, issues):
                                 booking_number=booking_number, excluded_record=True, affected_payment_ids=[row['PaymentID']]))
             continue
         typ = norm(row['Type'])
-        if typ not in supported and not any(typ.startswith(prefix) for prefix in cfg['payment_types_supplier_out_prefix']):
-            unknown_types.add(typ or '(blank)')
-            unknown_payment_ids.append(row['PaymentID'])
-            continue
         payment_rows.append({
             '_row': row['PaymentID'], 'TRANSACTION DATE': date, 'PAYMENT TYPE': typ,
             'STATUS': 'APPROVED', 'BOOKING NUMBER': booking_number,
             'PAYMENT IN': row['Credit'], 'PAYMENT OUT': row['Debit'],
             'REFERENCE NUMBER': 'PAYMENT-' + str(row['PaymentID']),
         })
-    if unknown_types:
-        issues.append(issue('UNRECOGNISED_PAYMENT_TYPES', 'warning',
-                            'Approved payments were excluded for these unclassified types: ' + ', '.join(sorted(unknown_types)) + '.',
-                            count=len(unknown_payment_ids), affected_payment_ids=unknown_payment_ids, excluded_record=True))
     return snapshot['products'], booking_rows, payment_rows, opening, excluded_bookings
 
 
 def database_outstanding(rows, cutoff, issues):
-    total, credit, included = ZERO, ZERO, 0
-    unavailable = []
+    total, included = ZERO, 0
+    known_total, known_credit, known_count = ZERO, ZERO, 0
+    unavailable, estimated = [], []
     for row in rows:
         booking_number = norm(row['BookingNumber'])
         current_cancelled = norm(row['CancelStatus']) == 'Y'
@@ -725,18 +765,36 @@ def database_outstanding(rows, cutoff, issues):
                 raise ValueError('Invalid booking value')
             balance = value - mval(row['collected'], ZERO) + mval(row['refunded'], ZERO)
         except ValueError:
-            unavailable.append(booking_number)
-            continue
+            # Keep the booking in outstanding using available records when its
+            # historical balance cannot be reconstructed reliably.
+            try:
+                value = mval(row['NetTotal'])
+                if value is None:
+                    raise ValueError('Missing booking value')
+                balance = value - mval(row['collected'], ZERO) + mval(row['refunded'], ZERO)
+            except ValueError:
+                unavailable.append(booking_number)
+                continue
+            estimated.append(booking_number)
+        else:
+            known_total += max(ZERO, balance)
+            known_credit += max(ZERO, -balance)
+            known_count += 1
         total += max(ZERO, balance)
-        credit += max(ZERO, -balance)
         included += 1
-    if unavailable:
+    if unavailable or estimated:
+        message = ('Some month-end balances are estimated because older records are incomplete. '
+                   'These bookings are still included, using current booking amounts and available payment records.')
+        if unavailable:
+            message += ' Bookings with missing or invalid amounts are excluded.'
         issues.append(issue('HISTORICAL_BALANCE_INCOMPLETE', 'warning',
-                            'Some bookings were omitted from outstanding because their month-end balance could not be verified from system records.',
-                            count=len(unavailable), affected_booking_numbers=sorted(set(filter(None, unavailable))), excluded_record=True))
+                            message, count=len(unavailable) + len(estimated),
+                            affected_booking_numbers=sorted(set(filter(None, unavailable + estimated))),
+                            estimated_booking_count=len(estimated), excluded_record=bool(unavailable)))
     return {'outstanding_end': num(total) if included or not unavailable else None,
-            'outstanding_known_bookings': num(total), 'customer_credit_known_bookings': num(credit),
-            'outstanding_coverage': 'partial' if unavailable else 'complete', 'known_confirmed_bookings': included}
+            'outstanding_known_bookings': num(known_total), 'customer_credit_known_bookings': num(known_credit),
+            'outstanding_estimated_booking_count': len(estimated),
+            'outstanding_coverage': 'partial' if unavailable or estimated else 'complete', 'known_confirmed_bookings': known_count}
 
 
 def process(args):
@@ -802,6 +860,7 @@ def process(args):
     prior_complete = bool(state.get('scope_complete', False))
     states = deepcopy(state['bookings'])
     new_ids = set()
+    confirmation_dates = {norm(row['BookingNumber']): confirmation_date(row) for row in snapshot['bookings']} if database else {}
     for bid, b in bookings.items():
         primary = product_primary(b, catalog, cfg)
         attr = {'booking_date': b['booking_date'], 'source': b['source'],
@@ -809,7 +868,8 @@ def process(args):
                 'team': b['team_tag'] or cfg['agent_team_fallback'].get(selected_agent(b, cfg), 'No team set'),
                 'dest': destination(b, cfg), 'product': product_type(primary, catalog, cfg),
                 'primary_product_code': primary,
-                'region': region(b, product_type(primary, catalog, cfg), cfg),
+                'region': region(b, catalog, cfg),
+                **({'confirmation_date': confirmation_dates.get(bid)} if database else {}),
                 'status': status_group(b['status'], cfg), 'raw_status': b['status'], 'codes': b['codes'],
                 }
         if bid not in states:
@@ -847,7 +907,7 @@ def process(args):
         s = states[bid]
         prior_fields = {'customer_in':'cash_in', 'customer_refund':'cash_refunded',
                         'supplier_out':'supplier_paid', 'supplier_refund':'supplier_refunded',
-                        'fees':'allocated_fees'}
+                        'fees':'allocated_fees', 'other_in':'other_in', 'other_out':'other_out'}
         field = prior_fields[pay['kind']]
         s[field] = str(mval(s.get(field), ZERO) + pay['amount'])
         if pay['kind'] in {'customer_in','customer_refund'}:
@@ -857,7 +917,7 @@ def process(args):
     if unmatched_ids:
         issues.append(issue('PAYMENTS_NO_BOOKING_SNAPSHOT', 'warning', 'Cash captured, but booking-level balances require prior state or a booking snapshot',
                             count=len(unmatched_ids), **unmatched_details))
-    # New confirmation events: a first approved receipt, NOT a booking's creation date.
+    # Database sales follow the first BOOKING CONFIRMATION title entry.
     events = []
     new_confirmed_vals = []
     cancellation_count = 0
@@ -879,7 +939,7 @@ def process(args):
             issues.append(issue('CANCELLATION_FEE_NEGATIVE', 'error', 'Retained cancellation fee cannot be negative', booking_id=bid))
         booked_value = mval(s.get('net_total'), ZERO)
         if s.get('confirmed_at') is None and not s.get('cancelled_at') and booked_value > ZERO:
-            first = sorted((p['date'] for p in payments_for_booking.get(bid, []) if p['kind']=='customer_in'))
+            first = ([s['confirmation_date']] if s.get('confirmation_date') and month(s['confirmation_date']) == args.period else []) if database else sorted(p['date'] for p in payments_for_booking.get(bid, []) if p['kind']=='customer_in')
             if first:
                 if not database and month(s['booking_date']) < args.period and bid in new_ids:
                     issues.append(issue('UNPROVEN_FIRST_DEPOSIT', 'error', 'Old booking received payment this month but prior state absent; cannot prove first deposit', booking_id=bid))
@@ -990,7 +1050,7 @@ def process(args):
     # Cash-flow profitability for the selected PAYMENT MONTH only.
     # Gross margin here is NOT accrued profit or final booking margin: customer and
     # supplier payments may fall in different months, and accounting revenue may differ.
-    # Eligibility: completed status OR confirmed by first approved customer receipt;
+    # Eligibility: BC Title confirmed for database reports; legacy Excel uses receipts;
     # cancelled bookings are excluded. Only booking-linked, approved transactions
     # are included. Every booking is counted once per destination/month.
     profitability, unconfirmed_bookings = compute_cash_margin(states, all_payments_for_booking, unmatched_ids, cfg)
@@ -1021,6 +1081,11 @@ def process(args):
              'supplier_payments_out':num(cash['supplier_out']),
              'supplier_refunds_in':num(cash['supplier_refund']),
              'bank_and_card_fees':num(cash['fees']),
+             'other_cash_in':num(cash['other_in']),
+             'other_cash_out':num(cash['other_out']),
+             'total_payment_in':num(cash['customer_in']+cash['supplier_refund']+cash['other_in']),
+             'total_payment_out':num(cash['customer_refund']+cash['supplier_out']+cash['fees']+cash['other_out']),
+             'net_cash_flow':num(cash['customer_in']+cash['supplier_refund']+cash['other_in']-cash['customer_refund']-cash['supplier_out']-cash['fees']-cash['other_out']),
              'outstanding_end':num(outstanding_known) if prior_complete else None,
              'outstanding_known_bookings':None if database else num(outstanding_known),
              'customer_credit_known_bookings':None if database else num(credit_known),
@@ -1036,7 +1101,7 @@ def process(args):
                             'Outstanding balances are unavailable until prior bookings and payments are verified.'))
     for dimension, missing_value, code, message in (
         ('team', 'No team set', 'TEAM_UNMAPPED', 'Some sales events are missing a trusted team assignment'),
-        ('region', 'Unknown', 'REGION_UNMAPPED', 'Some sales events have Unknown geographic region'),
+        ('region', 'Unknown', 'REGION_UNMAPPED', 'No Category State is set for any product in these bookings.'),
         ('agent', 'Not recorded', 'AGENT_UNMAPPED', 'Some sales events are missing a trusted sales agent'),
     ):
         affected = sorted({ev['booking_id'] for ev in events if ev[dimension] == missing_value})
@@ -1057,7 +1122,7 @@ def process(args):
                      'generated_at':datetime.now(timezone.utc).isoformat(timespec='seconds'),
                      'input_source':'database' if database else 'excel',
                      'input_files':sources, 'input_date_ranges':input_date_ranges,
-                     'sales_recognition':'first approved customer receipt (not accounting revenue)',
+                     'sales_recognition':'BC Title first changes to BOOKING CONFIRMATION' if database else 'first approved customer receipt (not accounting revenue)',
                      'cash_basis':'approved payment transaction date',
                      'booking_count_basis':'newly confirmed bookings during report month'},
          'period':totals, 'finance':finance, 'products':products, 'profitability':profitability, 
@@ -1067,6 +1132,16 @@ def process(args):
                                   'payment_rows_period_approved':len(payments)},
                     'reconciliation':{'all_breakdowns_equal_net_booked_sales':True},
                     'excluded_payment_rows':dict(payment_counts)}}
+    if database:
+        out['documents'] = document_stage_totals(snapshot, args.period, issues)
+        period_start = args.period + '-01'
+        period_end = ((datetime.strptime(period_start, '%Y-%m-%d').replace(day=28)
+                       + timedelta(days=4)).replace(day=1) - timedelta(days=1)).strftime('%Y-%m-%d')
+        input_date_ranges['booking']['source_records'] = dict(input_date_ranges['booking']['all'])
+        input_date_ranges['booking']['all'].update(min=period_start, max=period_end)
+        out['quality']['status'] = 'warning' if issues else 'passed'
+        out['quality']['has_exclusions'] = any(entry.get('excluded_record') for entry in issues)
+        out['report_status'] = 'ready_with_warnings' if issues else 'ready'
     # Rule-based financial facts only. No generated narrative fields.
     state_out={'state_version':'4.0','as_of_month':args.period,'scope_complete':prior_complete,
                'bookings':states}

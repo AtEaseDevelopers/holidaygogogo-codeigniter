@@ -73,24 +73,49 @@ final class MonthlySalesEngine
         return null;
     }
 
-    public function renderDashboardPdf($browser, $html)
+    public function renderDashboardPdf($browser, $html, $letterhead = null)
     {
         $this->write('report.html', $html);
-        $exit = $this->execute(array(
-            $browser, '--headless', '--disable-gpu', '--no-first-run',
-            '--disable-background-networking', '--disable-component-update', '--no-pdf-header-footer',
-            '--user-data-dir=' . $this->path('browser'),
-            '--print-to-pdf=' . $this->path('report.pdf'),
-            'file://' . $this->path('report.html'),
-        ), 45);
-        if ($exit !== 0) {
-            throw new RuntimeException('The browser could not render the report PDF.');
+        $this->renderPdfFile($browser, 'report.html', 'report.pdf');
+        if ($letterhead !== null) {
+            $this->write('letterhead.html', $letterhead);
+            $this->renderPdfFile($browser, 'letterhead.html', 'letterhead.pdf');
+            require_once FCPATH . 'vendor/autoload.php';
+            $pdf = new \setasign\Fpdi\Fpdi();
+            $pdf->SetAutoPageBreak(false);
+            if ($pdf->setSourceFile($this->path('letterhead.pdf')) !== 1) {
+                throw new RuntimeException('The company letterhead must fit within the reserved PDF header.');
+            }
+            $header = $pdf->importPage(1);
+            $pageCount = $pdf->setSourceFile($this->path('report.pdf'));
+            for ($page = 1; $page <= $pageCount; $page++) {
+                $content = $pdf->importPage($page);
+                $size = $pdf->getTemplateSize($content);
+                $pdf->AddPage($size['orientation'], array($size['width'], $size['height']));
+                $pdf->useTemplate($content);
+                $pdf->useTemplate($header, 0, 0, $size['width']);
+            }
+            $pdf->Output('F', $this->path('report.pdf'));
         }
         $pdf = $this->read('report.pdf');
         if (strncmp($pdf, '%PDF-', 5) !== 0) {
             throw new RuntimeException('The browser did not produce a valid report PDF.');
         }
         return $pdf;
+    }
+
+    private function renderPdfFile($browser, $input, $output)
+    {
+        $exit = $this->execute(array(
+            $browser, '--headless', '--disable-gpu', '--no-first-run',
+            '--disable-background-networking', '--disable-component-update', '--no-pdf-header-footer',
+            '--user-data-dir=' . $this->path('browser'),
+            '--print-to-pdf=' . $this->path($output),
+            'file://' . $this->path($input),
+        ), 45);
+        if ($exit !== 0) {
+            throw new RuntimeException('The browser could not render the report PDF.');
+        }
     }
 
     private function execute(array $command, $timeout)

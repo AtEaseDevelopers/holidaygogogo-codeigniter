@@ -1,7 +1,7 @@
 {
-  "rules_version": "2026-11-v3",
+  "rules_version": "2026-12-v4",
   "currency": "MYR",
-  "sales_recognition": "first_approved_customer_receipt_date",
+  "sales_recognition": "bc_title_booking_confirmation_date",
   "jan_to_may_agent": "SALES AGENT 1",
   "june_onward_agent": "SALES AGENT 2",
   "jan_to_may_agent2_overrides": [

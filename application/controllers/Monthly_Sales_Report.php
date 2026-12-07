@@ -478,7 +478,7 @@ class Monthly_Sales_Report extends MY_Controller
     {
         $allowed = array('kpi_overview', 'full_period_comparison', 'monthly_trend', 'monthly_trend_sales',
             'monthly_trend_bookings', 'sales_by_source', 'sales_by_agent',
-            'sales_by_team', 'top_destinations', 'product_type', 'booking_status', 'cash_collections',
+            'sales_by_team', 'top_destinations', 'product_type', 'booking_status',
             'product_rankings', 'destination_cash_margin', 'company_target', 'team_target', 'agent_target', 'data_quality');
         $sections = $input['section_ids'] ?? null;
         if (!is_array($sections) || !$sections || count($sections) > count($allowed)) {
@@ -500,17 +500,26 @@ class Monthly_Sales_Report extends MY_Controller
             return $this->json(array('error' => 'PDF export needs Chrome or Chromium on the server. Configure MONTHLY_SALES_CHROME.'), 503);
         }
         $payload = $this->comparison($input);
+        $this->load->model('Company_Model');
+        $this->load->helper('company_address');
+        $company = $this->Company_Model->Read();
+        if (!$company) {
+            throw new RuntimeException('Company details are required for the PDF letterhead.');
+        }
+        $company['Address'] = pdf_company_address_for_date(null);
         $html = $this->load->view('report/monthly_sales_dashboard', array(
             'report_token' => '',
             'report_api' => '',
             'can_generate' => false,
             'can_export' => true,
             'print_payload' => $payload,
+            'print_company' => $company,
             'print_sections' => array_values(array_unique($sections)),
             'print_product_order' => ($input['product_order'] ?? '') === 'bookings' ? 'bookings' : 'sales',
             'print_margin_order' => ($input['margin_order'] ?? '') === 'bookings' ? 'bookings' : 'sales',
         ), true);
-        $pdf = $engine->renderDashboardPdf($browser, $html);
+        $letterhead = $this->load->view('report/monthly_sales_letterhead', array('print_company' => $company), true);
+        $pdf = $engine->renderDashboardPdf($browser, $html, $letterhead);
         return $this->output->set_content_type('application/pdf')
             ->set_header('Content-Disposition: attachment; filename="HGGG_selected_report.pdf"')
             ->set_header('X-Content-Type-Options: nosniff')

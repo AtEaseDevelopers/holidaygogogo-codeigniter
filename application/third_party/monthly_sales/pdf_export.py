@@ -24,7 +24,7 @@ SECTIONS={
  'sales_by_source':'Sales by source','sales_by_agent':'Sales by agent',
  'sales_by_team':'Sales by team','top_destinations':'Top destinations',
  'product_type':'Product type and region','booking_status':'Booking status',
- 'cash_collections':'Cash collections','product_rankings':'Top product rankings',
+ 'product_rankings':'Top product rankings',
  'destination_cash_margin':'Destination cash margin',
  'company_target':'Company target','team_target':'Team targets','agent_target':'Sales agent targets',
  'data_quality':'Data quality'
@@ -67,8 +67,9 @@ def t(rows,widths=None):
     ]))
     return table
 
-def bars(rows,label_field,value_field,format_func=rm,max_rows=10):
-    data=rows[:max_rows];height=max(45,28*len(data)+7);width=735
+def bars(rows,label_field,value_field,format_func=rm,max_rows=10,omit_zero=True):
+    data=[r for r in rows if not omit_zero or (n(r.get(value_field)) or 0)!=0][:max_rows]
+    height=max(45,28*len(data)+7);width=735
     drawing=Drawing(width,height)
     if not data:
         drawing.add(String(10,20,'No available data',fontSize=10,fillColor=GREY))
@@ -146,6 +147,7 @@ def render_pdf(data,out,sections=None):
         if sid=='kpi_overview':
             report_title_section(flow,'Overview',styles)
             fields=[('Confirmed bookings','bookings',count,p,pp),('Net booked sales','sales',rm,p,pp),('Avg booking value','avg',rm,p,pp),('Net cash collected','net_customer_collections',rm,f,pf),('Customer refunds','customer_cash_refunded',rm,f,pf)]
+            fields.extend([(title,'amount',rm,(current.get('documents') or {}).get(key) or {},((prior or {}).get('documents') or {}).get(key) or {}) for key,title in [('quotation','Quotation amount'),('proforma_invoice','Proforma invoice amount')]])
             rows=[['Metric','Selected']+(['Compared','Difference'] if prior else [])]
             for label,key,fmtfunc,cur,prev in fields:
                 row=[label,fmtfunc(cur.get(key))]
@@ -156,16 +158,12 @@ def render_pdf(data,out,sections=None):
             report_title_section(flow,'Month by month',styles)
             mm={r['month']:r for r in current.get('monthly') or []}
             for r in (prior or {}).get('monthly') or []:mm.setdefault(r['month'],r)
-            flow.append(bars([{'name':m,'sales':v.get('sales')} for m,v in sorted(mm.items())],'name','sales',rm,20))
+            flow.append(bars([{'name':m,'sales':v.get('sales')} for m,v in sorted(mm.items())],'name','sales',rm,20,omit_zero=False))
             flow.append(t([['Month','Booked sales','Bookings']]+[[k,rm(v.get('sales')),count(v.get('bookings'))] for k,v in sorted(mm.items())]))
         elif sid.startswith('sales_by_') or sid in ('top_destinations','product_type','booking_status'):
             keys={'sales_by_source':'source','sales_by_agent':'agent','sales_by_team':'team','top_destinations':'dest','product_type':'product','booking_status':'status'}
             key=keys[sid];grouped(flow,SECTIONS[sid],p.get(key),pp.get(key) if prior else None,styles)
             if sid=='product_type':grouped(flow,'Sales by region',p.get('region'),pp.get('region') if prior else None,styles)
-        elif sid=='cash_collections':
-            report_title_section(flow,'Cash collections',styles)
-            names=['gross_confirmed_sales','cancellation_reversals','net_booked_sales','customer_cash_in','customer_cash_refunded','net_customer_collections','supplier_payments_out','outstanding_end']
-            flow.append(t([['Metric','Selected']+(['Compared'] if prior else [])]+[[key.replace('_',' ').title(),rm(f.get(key))]+([rm(pf.get(key))] if prior else []) for key in names]))
         elif sid=='product_rankings':
             report_title_section(flow,'Product rankings',styles)
             flow.append(P('Product amounts represent sales attributed to one primary product per booking, not item-level revenue. Occurrences can overlap.',styles['note']))
@@ -187,10 +185,10 @@ def render_pdf(data,out,sections=None):
             rows=profit.get('destination_margin') or []
             flow.append(bars(rows,'name','margin_pct',pct))
             previous_margins={r.get('name'):r for r in ((prior or {}).get('profitability') or {}).get('destination_margin') or []}
-            header=['Destination','Eligible bookings','Net receipts','Supplier net paid','Cash profit','Cash margin']+(['Compared margin','Delta pp'] if prior else [])
+            header=['Destination','Eligible bookings','Net receipts','Supplier net paid','Other net cash','Cash profit','Cash margin']+(['Compared margin','Delta pp'] if prior else [])
             details=[]
             for r in rows:
-                row=[r.get('name'),count(r.get('included_bookings')),rm(r.get('net_customer_receipts')),rm(r.get('net_supplier_payments')),rm(r.get('profit')),pct(r.get('margin_pct'))]
+                row=[r.get('name'),count(r.get('included_bookings')),rm(r.get('net_customer_receipts')),rm(r.get('net_supplier_payments')),rm(r.get('other_net_cash',0)),rm(r.get('profit')),pct(r.get('margin_pct'))]
                 if prior:
                     pv=n(previous_margins.get(r.get('name'),{}).get('margin_pct'));cur=n(r.get('margin_pct'))
                     row.extend([pct(pv),f'{cur-pv:+.1f} pp' if cur is not None and pv is not None else 'N/A'])
@@ -214,7 +212,7 @@ def render_pdf(data,out,sections=None):
         elif sid=='data_quality':
             report_title_section(flow,'Data quality',styles)
             issues=[r for r in ((current.get('quality') or {}).get('issues') or [])
-                    if r.get('code') != 'DATABASE_HISTORY_LIMITED']
+                    if r.get('code') not in ('DATABASE_HISTORY_LIMITED', 'RECEIPT_DAY_BOOKING_VALUE')]
             if issues:flow.append(t([['Severity','Code','Issue']]+[[r.get('severity'),r.get('code'),str(r.get('message',''))[:130]] for r in issues]))
             else:flow.append(P('No reported validation issues.',styles['note']))
         flow.append(Spacer(1,8))

@@ -17,7 +17,7 @@ $can_category  = nav_can_view('category');
 $can_footer    = nav_can_view('footer');
 $can_faq       = nav_can_view('faq') || nav_can_view('faq_tag');
 $can_admin     = nav_can_view('admin');
-$can_reports   = nav_can_view('monthly_sales_report') || nav_can_view('lead_ownership') || nav_can_view('leads_by_hour') || nav_can_view('lead_reply_activity') || nav_can_view('message_log');
+$can_reports   = nav_can_view('monthly_sales_report_v2') || nav_can_view('lead_ownership') || nav_can_view('leads_by_hour') || nav_can_view('lead_reply_activity') || nav_can_view('message_log');
 
 $show_campaign    = nav_can_view('campaign');
 $show_lead_status = nav_can_view('lead_status');
@@ -517,7 +517,7 @@ $menu_icon = '<span class="svg-icon menu-icon"><svg><g>'
 	<?php } ?>
 
 	<?php if ($can_reports) { ?>
-	<li class="menu-item menu-item-submenu <?php if ($router === 'Report' || $router === 'Monthly_Sales_Report') { echo 'menu-item-active menu-item-open'; } ?>">
+	<li class="menu-item menu-item-submenu <?php if ($router === 'Report' || $router === 'Monthly_Sales_Report' || $router === 'Monthly_Sales_Report_V2') { echo 'menu-item-active menu-item-open'; } ?>">
 		<a href="javascript:;" class="menu-link menu-toggle">
 			<?php echo $menu_icon; ?>
 			<span class="menu-text">Reports</span>
@@ -526,9 +526,9 @@ $menu_icon = '<span class="svg-icon menu-icon"><svg><g>'
 		<div class="menu-submenu">
 			<i class="menu-arrow"></i>
 			<ul class="menu-subnav">
-				<?php if (nav_can_view('monthly_sales_report')) { ?>
-				<li class="menu-item <?php if ($router === 'Monthly_Sales_Report') { echo 'menu-item-active'; } ?>">
-					<a href="<?php echo site_url('Monthly_Sales_Report'); ?>" class="menu-link">
+				<?php if (nav_can_view('monthly_sales_report_v2')) { ?>
+				<li class="menu-item <?php if ($router === 'Monthly_Sales_Report_V2') { echo 'menu-item-active'; } ?>">
+					<a href="<?php echo site_url('Monthly_Sales_Report_V2'); ?>" class="menu-link">
 						<i class="menu-bullet menu-bullet-dot"><span></span></i>
 						<span class="menu-text">Monthly Sales Report</span>
 					</a>

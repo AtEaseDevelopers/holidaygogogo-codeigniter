@@ -51,6 +51,9 @@ def report_sheets(data):
     sheets={'Overview':overview,'Finance':finance_rows}
     for dim,title in [('source','Sources'),('agent','Sales Agents'),('team','Teams'),('dest','Destinations'),('product','Product Types'),('region','Regions'),('status','Booking Status')]:
         sheets[title]=rows_from_records(p.get(dim),dimcols)
+    for key,title in [('quotation','Quotations'),('proforma_invoice','Proforma Invoices')]:
+        stage=(data.get('documents') or {}).get(key) or {}
+        sheets[title]=[['Total amount (MYR)',stage.get('amount')]]+rows_from_records(stage.get('records'),[('Booking','booking_number'),('Stage date','date'),('Amount (MYR)','amount')])
     sheets['Products']=rows_from_records(pr.get('rankings'), [('Product code','code'),('Name','name'),('Category','category'),('Occurrences','bookings'),('Primary bookings','primary_bookings'),('Attributed sales MYR','attributed_sales')])
     sheets['Cash Margins']=rows_from_records(profit.get('destination_margin'), [('Destination','name'),('Eligible bookings','included_bookings'),('Net customer receipts','net_customer_receipts'),('Supplier net paid','net_supplier_payments'),('Allocated fees','allocated_fees'),('Cash profit','profit'),('Cash margin %','margin_pct')])
     issues=q.get('issues') or []

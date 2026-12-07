@@ -4,7 +4,7 @@
 <meta name="csrf-token" content="<?php echo html_escape($report_token); ?>">
 <meta name="report-api" content="<?php echo html_escape($report_api); ?>">
 <?php if (isset($print_payload)) { ?>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <?php } ?>
 <style>
 /* HGGG UI v4 — responsive live dashboard (same-origin backend API). */
@@ -21,7 +21,6 @@
 body {margin:0;background:var(--surface-0);color:var(--text-primary);font:13px/1.5 'Segoe UI',system-ui,-apple-system,Arial,sans-serif}
 header {background:var(--surface-1);border-bottom:1px solid var(--border);padding:16px clamp(16px,3vw,36px);display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
 header h1 {font-size:20px;letter-spacing:-.025em;margin:0;font-weight:720}
-header p {margin:3px 0 0;color:var(--text-secondary);font-size:12px}
 main {width:100%;max-width:1510px;margin:auto;padding:18px clamp(14px,2.2vw,32px) 35px}
 section {margin-bottom:24px}
 .section-title {font-size:17px;font-weight:720;letter-spacing:-.015em;margin:20px 0 12px;padding:0 0 9px;border-bottom:1px solid #cad0d7}
@@ -32,6 +31,7 @@ section {margin-bottom:24px}
 .card .card-head {display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
 .card .card-head .desc {margin-bottom:0}
 .card .card-head + .card-body {margin-top:12px}
+.document-stage {grid-template-columns:repeat(2,minmax(0,1fr))}
 .grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);margin:var(--gap) 0;align-items:start}
 .grid > *, .analysis-columns > *, .ranking-layout > * {min-width:0}
 .wide {grid-column:1/-1}
@@ -188,18 +188,14 @@ tr:last-child td{border-bottom:0}.muted {color:var(--text-muted)}
 .report-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}
 .report-filters .field {min-width:0}
 .report-filters .field input,.report-filters .field select {width:100%;min-width:0}
-.report-actions,.export-selection {display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.report-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .report-actions {padding-top:12px;border-top:1px solid var(--grid)}
-.export-selection {margin-inline-start:auto}
-.export-selection .metricnote {margin:0}
-@media(max-width:600px){.export-selection {flex-basis:100%;margin-inline-start:0}}
-.export-overview{display:inline-flex;gap:5px;align-items:center;font-size:11px;color:var(--text-secondary);white-space:nowrap}
-.export-overview input,.export-check input{flex:none;width:14px;height:14px;min-height:0;margin:0;padding:0;accent-color:#2877cb;cursor:pointer}
+.export-check input{flex:none;width:14px;height:14px;min-height:0;margin:0;padding:0;accent-color:#2877cb;cursor:pointer}
 .export-selector{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:5px;font-size:11px;color:var(--text-secondary)}
 .export-check{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 #pdfFeedback {margin:0;color:var(--text-secondary)}
 #pdfFeedback.error {color:var(--bad)}
-@page {size:A4 landscape;margin:10mm}
+@page {size:A4 landscape;margin:<?php echo isset($print_company) ? '48mm 10mm 10mm' : '10mm'; ?>}
 @media print {
   body {background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   main {padding:0;max-width:none}
@@ -248,7 +244,7 @@ tr:last-child td{border-bottom:0}.muted {color:var(--text-muted)}
   body.print-selected .print-section-group:not(:has(.is-selected-for-export)) {display:none!important}
 }
 </style></head><body>
-<header><div><h1>Monthly Sales Report</h1><p>Confirmed booking sales, collections and payment-based profitability · Operational reporting, not accounting revenue</p></div><div class="flex"><span class="status published">Monthly Reporting</span><a href="#report-dashboard" style="color:#365c97;font-weight:600;text-decoration:none;font-size:12px">Jump to dashboard ↓</a><button id="refresh" class="small">Refresh</button><button id="print" class="small"<?php echo $can_export ? '' : ' hidden'; ?>>Print</button></div></header>
+<header><div><h1>Monthly Sales Report</h1></div><div class="flex"><button id="refresh" class="small">Refresh</button></div></header>
 <main>
 <div id="status" role="status" aria-live="polite" class="notice info">Loading reports…</div>
 <section class="admin-panel" id="manager" aria-labelledby="managerHeading">
@@ -305,10 +301,6 @@ tr:last-child td{border-bottom:0}.muted {color:var(--text-muted)}
     <div class="report-actions">
       <button type="button" id="apply" class="primary">Apply comparison</button>
       <button type="button" id="exportSelectedPdf">Export selected PDF</button>
-      <div class="export-selection" id="exportSelection">
-        <label class="export-overview"><input id="exportKpis" type="checkbox" checked> KPI overview</label>
-        <span class="metricnote" id="exportSelectionCount" aria-live="polite">Choose graphs below</span>
-      </div>
     </div>
     <p id="pdfFeedback" role="status" hidden></p>
   </div>
@@ -344,7 +336,7 @@ const $=id=>document.getElementById(id);
 const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const N=v=>typeof v==='number'&&Number.isFinite(v)?v:null;
 const money=v=>N(v)===null?'Unavailable':(v<0?'−RM ':'RM ')+Math.abs(v).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2});
-const compact=v=>N(v)===null?'N/A':(v<0?'−':'')+'RM '+(Math.abs(v)>=1e6?(Math.abs(v)/1e6).toFixed(2)+'m':Math.abs(v)>=1e3?(Math.abs(v)/1e3).toFixed(Math.abs(v)<1e4?1:0)+'k':Math.abs(v).toFixed(0));
+const compact=money;
 const fmt=v=>N(v)===null?'—':v.toLocaleString('en-MY');
 const percent=v=>N(v)===null?'N/A':v.toFixed(1)+'%';
 const months=x=>/^\d{4}-(0[1-9]|1[0-2])$/.test(x);
@@ -363,7 +355,7 @@ function note(text){return `<p class="metricnote">${E(text)}</p>`}
 function insightCard(title,description,body){return `<article class="card"><h3>${E(title)}</h3><div class="desc">${E(description)}</div>${body}</article>`}
 function tile(name,value,description){return `<div class="tile"><div class="lbl">${E(name)}</div><div class="val">${E(value)}</div><div class="detail">${E(description||'')}</div></div>`}
 function chartBars(rows,key,title,limit=10,label='name'){
- const selected=arr(rows).slice(0,limit);
+ const selected=arr(rows).filter(r=>N(r[key])!==null&&r[key]!==0).slice(0,limit);
  if(!selected.length)return note('No data for chart.');
  const values=selected.map(r=>N(r[key])??0);
  const min=Math.min(0,...values),max=Math.max(0,...values),range=max-min||1;
@@ -438,7 +430,7 @@ function monthlyTrend(key,compactPrint=false){
  const min=Math.min(0,...all.map(x=>x.value)),peak=Math.max(1,...all.map(x=>x.value));
  const max=key==='bookings'?Math.ceil(peak/4)*4:peak;
  const W=count>13?90+count*70:Math.max(370,Math.min(1050,90+count*127));
- const H=compactPrint?200:264,TOP=31,BOT=43,L=63,R=20,plotH=H-TOP-BOT;
+ const H=compactPrint?200:264,TOP=31,BOT=43,L=110,R=20,plotH=H-TOP-BOT;
  const scale=plotH/(max-min||1),y=v=>TOP+(max-v)*scale,zero=y(0),cell=(W-L-R)/count;
  const bw=Math.min(56,cell*.60);
  const f=v=>key==='bookings'?fmt(v):compact(v);
@@ -488,9 +480,13 @@ const dr=m.input_date_ranges||{};
 html+=`<div class="card"><div class="flex"><span><strong>Generated:</strong> ${E(dateIso(m.generated_at))}</span><span><strong>Booking input:</strong> ${E(dateRange(dr.booking?.all))}</span><span><strong>Payment input:</strong> ${E(dateRange(dr.payment?.all))}</span></div></div>`;
 html+='<div class="tiles">'+compareKpi('Bookings confirmed',p.bookings,pp?.bookings,fmt)+compareKpi('Net booked sales',p.sales,pp?.sales)+compareKpi('Average booking',p.avg,pp?.avg)+compareKpi('Cash collected',f.net_customer_collections,baseline?.finance?.net_customer_collections)+'</div>';
 const outstanding=f.outstanding_coverage==='partial'
-  ? tile('Outstanding',compact(f.outstanding_end),f.outstanding_end==null?'Insufficient history':'Partial · verified balances only')
+  ? tile('Outstanding',compact(f.outstanding_end),f.outstanding_end==null?'Insufficient history':f.outstanding_estimated_booking_count>0?'Includes estimated historical balances':'Partial · verified balances only')
   : compareKpi('Outstanding',f.outstanding_end,baseline?.finance?.outstanding_coverage==='complete'?baseline.finance.outstanding_end:null);
 html+='<div class="tiles">'+compareKpi('Customer refunds',f.customer_cash_refunded,baseline?.finance?.customer_cash_refunded)+compareKpi('Supplier payments',f.supplier_payments_out,baseline?.finance?.supplier_payments_out)+outstanding+compareKpi('Margin bookings included',profit.included_booking_count??0,baseline?.profitability?.included_booking_count,fmt)+'</div>';
+html+='<div class="tiles document-stage">'+
+  compareKpi('Quotation amount',current.documents?.quotation?.amount??null,baseline?.documents?.quotation?.amount)+
+  compareKpi('Proforma invoice amount',current.documents?.proforma_invoice?.amount??null,baseline?.documents?.proforma_invoice?.amount)+
+  '</div>';
 if(baseline){
  const prevSales=baseline.period?.sales,delta=p.sales-prevSales,percentChange=prevSales?100*delta/prevSales:null;
  const cmpLabel=(baseline.selection?.start===baseline.selection?.end?shMonth(baseline.selection?.start):(baseline.selection?.start+' to '+baseline.selection?.end));
@@ -511,9 +507,6 @@ html+=insightCard('Sales by source','Net booked sales grouped by booking source'
 const agentTargetByName=new Map(arr(targets.agents).map(r=>[r.name,r]));
 const allAgentRows=arr(p.agent).map(x=>({...x,target:agentTargetByName.get(x.name)?.target??null,prior:arr(pp?.agent).find(t=>t.name===x.name)?.sales??0}));
 html+=insightCard('Sales by sales agent','Target progress in one bar · compare booked sales to target',targetBar(targets.agents,{limit:7})+table(allAgentRows,[['Agent',r=>r.name],['Actual sales',r=>money(r.sales)],['Bookings',r=>fmt(r.bookings)],['Target',r=>money(r.target)],['Target achievement',r=>goalProgress(r.sales,r.target,r.name,true)],...(baseline?[['Compared sales',r=>money(r.prior)],['Δ sales',r=>money(r.sales-r.prior)]]:[])],{richColumns:['Target achievement']}));
-const cashMetrics=[['Gross confirmed sales','gross_confirmed_sales',1],['Cancellation reversals','cancellation_reversals',-1],['Net booked sales','net_booked_sales',1],['Customer cash in','customer_cash_in',1],['Customer cash refunds','customer_cash_refunded',-1],['Net collections','net_customer_collections',1],['Supplier cash payments','supplier_payments_out',-1],['Outstanding at end','outstanding_end',1]];
-const cashRows=cashMetrics.map(([name,key,sign])=>({name:key==='outstanding_end'&&f.outstanding_end!=null&&f.outstanding_coverage==='partial'?name+' (partial)':name,value:f[key]==null?null:f[key]*sign,prev:key==='outstanding_end'&&(f.outstanding_coverage!=='complete'||baseline?.finance?.outstanding_coverage!=='complete')?null:baseline?.finance?.[key]==null?null:baseline.finance[key]*sign}));
-html+=insightCard('Cash collections','Booked sales, receipts and payment outflows',table(cashRows,[['Metric',r=>r.name],['Selected period',r=>money(r.value)],...(baseline?[['Compared period',r=>money(r.prev)],['Δ',r=>r.value===null||r.prev===null?'—':money(r.value-r.prev)]]:[])]));
 html+='</div><div class="analysis-stack">';
 html+=insightCard('Sales by team','Confirmed sales grouped by sales team',chartBars(p.team,'sales','sales by team')+compareTable(p.team,pp?.team));
 html+=insightCard('Top destinations','Operational booked sales by destination',chartBars(p.dest,'sales','destination sales')+compareTable(p.dest,pp?.dest));
@@ -528,8 +521,8 @@ html+=rankingComponent('products','Top products by sales / bookings','One bookin
 // DESTINATION MARGIN: approved payment-month cash flow; count is strictly eligible bookings.
 const margins=arr(profit.destination_margin).map(r=>({...r,name:r.name||'Unknown'}));
 const prevMargins=new Map(arr(baseline?.profitability?.destination_margin).map(r=>[r.name,r]));
-rankingStore.margin={rows:margins.map(r=>({...r,comp_receipts:prevMargins.get(r.name)?.net_customer_receipts??0,comp_profit:prevMargins.get(r.name)?.profit??0,comp_margin_pct:prevMargins.get(r.name)?.margin_pct??null,comp_count:prevMargins.get(r.name)?.included_bookings??0})),salesKey:'net_customer_receipts',countKey:'included_bookings',title:'destination cash margin',columns:[['#',r=>r.rank],['Destination',r=>r.name],['Included bookings',r=>fmt(r.included_bookings)],['Net receipts',r=>money(r.net_customer_receipts)],['Supplier net paid',r=>money(r.net_supplier_payments)],['Cash profit',r=>money(r.profit)],['Cash margin',r=>percent(r.margin_pct)],...(baseline?[['Compared bookings',r=>fmt(r.comp_count)],['Compared receipts',r=>money(r.comp_receipts)],['Δ profit',r=>money(r.profit-r.comp_profit)],['Compared margin',r=>percent(r.comp_margin_pct)],['Δ margin',r=>N(r.margin_pct)!==null&&N(r.comp_margin_pct)!==null?(r.margin_pct-r.comp_margin_pct).toFixed(1)+' pp':'—']]:[])]};
-const marginNote=`<div class="notice info"><strong>Profit / margin methodology.</strong> ${E(profit.included_booking_count??0)} bookings included in the payment-month calculation. Excluded: ${E(profit.excluded?.unconfirmed_booking_count??0)} unconfirmed; ${E(profit.excluded?.cancelled_booking_count??0)} cancelled; ${E(profit.excluded?.unmatched_payment_booking_ids??0)} unmatched payment booking references. Cash profit = customer receipts − customer refunds − supplier payments + supplier refunds − allocated fees. Margin = cash profit / net customer receipts, when receipts are positive. This is cash-flow margin, NOT final tour or accounting gross margin.${s.months?.length>1?' For multi-month ranges, the booking count sums monthly observations and may repeat the same booking.':''}</div>`;
+rankingStore.margin={rows:margins.map(r=>({...r,comp_receipts:prevMargins.get(r.name)?.net_customer_receipts??0,comp_profit:prevMargins.get(r.name)?.profit??0,comp_margin_pct:prevMargins.get(r.name)?.margin_pct??null,comp_count:prevMargins.get(r.name)?.included_bookings??0})),salesKey:'net_customer_receipts',countKey:'included_bookings',title:'destination cash margin',columns:[['#',r=>r.rank],['Destination',r=>r.name],['Included bookings',r=>fmt(r.included_bookings)],['Net receipts',r=>money(r.net_customer_receipts)],['Supplier net paid',r=>money(r.net_supplier_payments)],['Other net cash',r=>money(r.other_net_cash??0)],['Cash profit',r=>money(r.profit)],['Cash margin',r=>percent(r.margin_pct)],...(baseline?[['Compared bookings',r=>fmt(r.comp_count)],['Compared receipts',r=>money(r.comp_receipts)],['Δ profit',r=>money(r.profit-r.comp_profit)],['Compared margin',r=>percent(r.comp_margin_pct)],['Δ margin',r=>N(r.margin_pct)!==null&&N(r.comp_margin_pct)!==null?(r.margin_pct-r.comp_margin_pct).toFixed(1)+' pp':'—']]:[])]};
+const marginNote=`<div class="notice info"><strong>Profit / margin methodology.</strong> ${E(profit.included_booking_count??0)} bookings included in the payment-month calculation. Excluded: ${E(profit.excluded?.unconfirmed_booking_count??0)} unconfirmed; ${E(profit.excluded?.cancelled_booking_count??0)} cancelled; ${E(profit.excluded?.unmatched_payment_booking_ids??0)} unmatched payment booking references. Cash profit = all payment in − all payment out for included bookings. All payment types are included, including commissions. Margin = cash profit / net customer receipts, when receipts are positive. This is cash-flow margin, NOT final tour or accounting gross margin.${s.months?.length>1?' For multi-month ranges, the booking count sums monthly observations and may repeat the same booking.':''}</div>`;
 html+=rankingComponent('margin','Destination cash profit & margin','ONLY confirmed or completed bookings with approved booking-linked payments in this report period. Cancelled and unconfirmed bookings excluded. Toggle sorts destinations by net cash received or included booking count; chart bars show cash margin %.',margins,marginNote);
 const comp=targets.company||{};
 html+=`<div class="print-section-group"><div class="section-title">Sales target performance</div><p class="metricnote">Targets use saved monthly sales targets. Progress bars compare targets with confirmed booked sales.</p>`;
@@ -658,7 +651,7 @@ const PDF_SECTIONS = [
  ['Full period comparison','full_period_comparison'],['Sales by source','sales_by_source'],
  ['Sales by sales agent','sales_by_agent'],['Sales by team','sales_by_team'],
  ['Top destinations','top_destinations'],['Product type and region','product_type'],
- ['Booking status','booking_status'],['Cash collections','cash_collections'],
+ ['Booking status','booking_status'],
  ['Top products by sales / bookings','product_rankings'],
  ['Destination cash profit & margin','destination_cash_margin'],
  ['Company overall · selected and compared','company_target'],
@@ -666,18 +659,14 @@ const PDF_SECTIONS = [
 ];
 function selectedPdfSections(){
  const ids=[...document.querySelectorAll('#dashboard .export-check input:checked')].map(e=>e.value);
- if($('exportKpis').checked)ids.unshift('kpi_overview');
+ ids.unshift('kpi_overview');
  return [...new Set(ids)];
-}
-function updatePdfCount(){
- $('exportSelectionCount').textContent=`${selectedPdfSections().length} section(s) selected`;
 }
 function pdfCheckbox(id,text,checked,card){
  const label=document.createElement('label');label.className='export-check';
  const input=document.createElement('input');input.type='checkbox';input.value=id;input.checked=checked;
  input.addEventListener('change',()=>{
    card?.classList.toggle('is-selected-for-export',input.checked);
-   updatePdfCount();
  });
  label.append(input,document.createTextNode(text));
  return label;
@@ -700,7 +689,6 @@ function decorateExportSections(unchecked){
    trendOptions.appendChild(pdfCheckbox(id,`Include ${label.toLowerCase()} in PDF`,!unchecked.has(id)));
  }
  dashboard.querySelector('.trend-card').prepend(trendOptions);
- updatePdfCount();
 }
 async function downloadExcel(url,filename){
  const response=await fetch(url,{credentials:'same-origin'});
@@ -788,7 +776,6 @@ $('generateAll').addEventListener('click',async()=>{
 });
 $('openJob').hidden=!canGenerate;
 $('exportSelectedPdf').hidden=!canExport;
-$('exportSelection').hidden=!canExport;
 $('toggleManager').addEventListener('click',()=>setManagerExpanded($('managerDetails').hidden));
 $('openJob').addEventListener('click',()=>$('jobBox').classList.toggle('open'));
 $('cancelJob').addEventListener('click',()=>$('jobBox').classList.remove('open'));
@@ -799,9 +786,9 @@ $('apply').addEventListener('click',async()=>{
   try{await loadDashboard()}catch(err){notify('');pdfFeedback(err.message,true)}
 });
 $('refresh').addEventListener('click',async()=>{try{await loadMonths();await loadDashboard()}catch(e){notify(e.message,true)}});
-function preparePrint(selected){
+function preparePrint(selected,includeKpis=true){
   document.body.classList.toggle('print-selected',selected);
-  document.body.classList.toggle('print-kpis',$('exportKpis').checked);
+  document.body.classList.toggle('print-kpis',includeKpis);
   document.querySelectorAll('#dashboard .analysis-columns .card,#dashboard .target-columns .card').forEach(card=>{
     card.classList.toggle('print-long-card',card.querySelectorAll('tbody tr,.goal-row').length>14);
   });
@@ -818,10 +805,6 @@ window.addEventListener('afterprint',()=>{
     details.open=false;
     delete details.dataset.printOpened;
   }
-});
-$('print').addEventListener('click',()=>{
-  preparePrint(false);
-  window.print();
 });
 function pdfFeedback(message,error=false){
   const feedback=$('pdfFeedback');
@@ -885,7 +868,6 @@ const printData=<?php echo json_encode(
 ); ?>;
 renderDashboard(printData.payload);
 const included=new Set(printData.sections);
-$('exportKpis').checked=included.has('kpi_overview');
 for(const input of $('dashboard').querySelectorAll('.export-check input')){
   input.checked=included.has(input.value);
   input.closest('[data-export-id]')?.classList.toggle('is-selected-for-export',input.checked);
@@ -898,7 +880,7 @@ $('trendChart').innerHTML=printTrends.map(({metric,label})=>
 ).join('');
 renderRanking('products',printData.productOrder);
 renderRanking('margin',printData.marginOrder);
-preparePrint(true);
+preparePrint(true,included.has('kpi_overview'));
 <?php } else { ?>
 const backToReportControls=$('backToReportControls');
 function updateBackToReportControls(){

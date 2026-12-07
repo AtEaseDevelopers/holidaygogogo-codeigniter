@@ -27,7 +27,7 @@ class Monthly_Sales_Source_Model extends CI_Model
         // Build the month's booking IDs once. The audit log has no BookingID index.
         $bookings = $this->rows(
             "SELECT b.BookingID, b.BookingNumber, DATE(b.InsertDate) AS booked_on,
-                    b.NetTotal, b.Status, b.CancelStatus, a.Name AS agent1, a2.Name AS agent2,
+                    b.NetTotal, b.Status, b.CancelStatus, b.BookingConfirmationTitle, a.Name AS agent1, a2.Name AS agent2,
                     c.Name AS destination, s.Name AS source, t.Name AS team
              FROM booking b
              LEFT JOIN admin a ON a.AdminID = b.SalesAgent
@@ -40,10 +40,10 @@ class Monthly_Sales_Source_Model extends CI_Model
                  UNION DISTINCT
                  SELECT BookingID FROM payment WHERE Status = 'Y' AND Date >= ? AND Date < ?
                  UNION DISTINCT
-                 SELECT BookingID FROM booking_log WHERE `Column` IN ('NetTotal', 'CancelStatus')
+                 SELECT BookingID FROM booking_log WHERE `Column` IN ('NetTotal', 'CancelStatus', 'BookingConfirmationTitle')
                     AND InsertDate >= ? AND InsertDate < ?
              ) AS candidates ON candidates.BookingID = b.BookingID
-             WHERE b.BookingConfirmationTitle = 'BOOKING CONFIRMATION' AND b.Status <> 'N'
+             WHERE b.Status <> 'N'
              ORDER BY b.BookingID",
             array($start, $end, $start, $end, $start, $end)
         );
@@ -52,8 +52,6 @@ class Monthly_Sales_Source_Model extends CI_Model
             $booking['team'] = booking_team_group($booking['team']);
             $booking['codes'] = array();
             $booking['changes'] = array();
-            $booking['first_receipt'] = null;
-            $booking['undated_receipt'] = false;
         }
         unset($booking);
         foreach (array_chunk(array_keys($bookings), 500) as $ids) {
@@ -67,22 +65,11 @@ class Monthly_Sales_Source_Model extends CI_Model
             foreach ($this->rows(
                 "SELECT BookingID, `Column` AS field, CurrentData AS old_value, NewData AS new_value, InsertDate AS changed_at
                  FROM booking_log WHERE BookingID IN ?
-                   AND (`Column` = 'CancelStatus' OR (`Column` IN ('NetTotal', 'Status') AND InsertDate >= ?))
+                   AND (`Column` IN ('CancelStatus', 'BookingConfirmationTitle') OR (`Column` IN ('NetTotal', 'Status') AND InsertDate >= ?))
                  ORDER BY BookingID, InsertDate, `Column`, CurrentData, NewData",
                 array($ids, $start)
             ) as $row) {
                 $bookings[$row['BookingID']]['changes'][] = $row;
-            }
-            foreach ($this->rows(
-                "SELECT BookingID, MIN(CASE WHEN Date >= '1900-01-01' THEN DATE(Date) END) AS first_receipt,
-                        MAX(CASE WHEN Date IS NULL OR Date < '1900-01-01' THEN 1 ELSE 0 END) AS undated_receipt
-                 FROM payment WHERE BookingID IN ? AND Status = 'Y' AND Credit > 0 AND COALESCE(Debit, 0) = 0
-                   AND Type IN ? AND (Date < ? OR Date IS NULL) AND (InsertDate < ? OR Date >= '1900-01-01')
-                 GROUP BY BookingID",
-                array($ids, payment_normal_customer_credit_types(), $end, $end)
-            ) as $row) {
-                $bookings[$row['BookingID']]['first_receipt'] = $row['first_receipt'];
-                $bookings[$row['BookingID']]['undated_receipt'] = (bool) $row['undated_receipt'];
             }
         }
         $payments = $this->rows(
@@ -94,7 +81,7 @@ class Monthly_Sales_Source_Model extends CI_Model
             array($start, $end, $start, $end)
         );
         $products = $this->rows(
-            "SELECT p.ProductCode AS `PRODUCT CODE`, p.Name AS NAME, c.Name AS CATEGORY
+            "SELECT p.ProductCode AS `PRODUCT CODE`, p.Name AS NAME, c.Name AS CATEGORY, c.State AS `CATEGORY STATE`
              FROM product p LEFT JOIN category c ON c.CategoryID = p.CategoryID
              WHERE p.ProductCode IS NOT NULL AND p.ProductCode <> ''
              ORDER BY p.ProductCode, p.ProductID"

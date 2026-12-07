@@ -33,7 +33,7 @@ function mergeMargin(reports){
  // Cash movements are additive across payment months. Booking counts across
  // periods are booking-month observations, NOT globally deduplicated bookings.
  const map=new Map();
- const mkeys=['net_customer_receipts','net_supplier_payments','allocated_fees','profit'];
+ const mkeys=['net_customer_receipts','net_supplier_payments','allocated_fees','other_net_cash','profit'];
  let count=0;const excluded={unconfirmed_booking_count:0,cancelled_booking_count:0,unmatched_payment_booking_ids:0};
  for(const report of reports){
    const p=report.profitability||{};
@@ -41,7 +41,7 @@ function mergeMargin(reports){
    for(const k of Object.keys(excluded))excluded[k]+=p.excluded?.[k]||0;
    for(const r of p.destination_margin||[]){
      const name=String(r.name||'Unknown');
-     if(!map.has(name))map.set(name,{name,bookings:0,net_customer_receipts:0,net_supplier_payments:0,allocated_fees:0,profit:0});
+     if(!map.has(name))map.set(name,{name,bookings:0,net_customer_receipts:0,net_supplier_payments:0,allocated_fees:0,other_net_cash:0,profit:0});
      const t=map.get(name);t.bookings+=r.included_bookings??r.bookings??0;
      for(const k of mkeys)t[k]+=moneyCents(r[k]??(k==='net_customer_receipts'?r.sales:0));
    }
@@ -58,7 +58,7 @@ function mergeMargin(reports){
  totals.margin_pct=totals.net_customer_receipts>0?Math.round(totals.profit/totals.net_customer_receipts*10000)/100:null;
  return {destination_margin:rows,included_booking_count:count,excluded,totals,
    booking_count_scope:reports.length===1?'distinct_bookings_in_report_month':'booking_month_observations_not_deduplicated',
-   basis:'Approved booking-linked customer and supplier cash movements during selected payment months',
+   basis:'All approved booking-linked payment types, signed by payment in/out, during selected payment months',
    eligibility:'Only confirmed or completed bookings; cancelled and unconfirmed excluded',
    limitations:'Cash-flow margin, not final gross profit. Supplier and customer payments can be in different months; counts across months can repeat the same booking.'};
 }
@@ -104,10 +104,11 @@ export function compilePeriod(rows,start,end,targetsByMonth={}){
  const missing=months.filter(m=>!byMonth.has(m));if(missing.length){const e=new Error('Missing published months: '+missing.join(', '));e.missing_months=missing;throw e}
  const reports=months.map(m=>byMonth.get(m)),periods=reports.map(r=>r.period),first=reports[0],last=reports.at(-1);
  const bookings=periods.reduce((s,p)=>s+(p.bookings||0),0);
- const financeKeys=['gross_confirmed_sales','cancellation_reversals','price_adjustments_net','net_booked_sales','customer_cash_in','customer_cash_refunded','net_customer_collections','supplier_payments_out','supplier_refunds_in','bank_and_card_fees'];
+ const financeKeys=['gross_confirmed_sales','cancellation_reversals','price_adjustments_net','net_booked_sales','customer_cash_in','customer_cash_refunded','net_customer_collections','supplier_payments_out','supplier_refunds_in','bank_and_card_fees','other_cash_in','other_cash_out','total_payment_in','total_payment_out','net_cash_flow'];
  const finance=Object.fromEntries(financeKeys.map(k=>[k,addMoney(reports.map(r=>r.finance),k)]));
  finance.outstanding_end=last.finance?.outstanding_end??null;
  finance.outstanding_coverage=last.finance?.outstanding_coverage||'partial';
+ finance.outstanding_estimated_booking_count=last.finance?.outstanding_estimated_booking_count||0;
  const period={bookings,sales:addMoney(periods,'sales'),avg:bookings?Math.round(finance.gross_confirmed_sales/bookings*100)/100:null,
    median:months.length===1?first.period.median:null,
    top1_value:months.length===1?first.period.top1_value:null,
@@ -126,15 +127,21 @@ export function compilePeriod(rows,start,end,targetsByMonth={}){
  payment:{all:{min:mergeDate(reports,'payment','all','min'),max:mergeDate(reports,'payment','all','max')}}},
  report_note:'Operational confirmed booked sales, not accounting revenue. Historical medians and concentration omitted for multi-month periods.'};
  const quality={
-   issues:reports.flatMap((report,index)=>(report.quality?.issues||[]).map(issue=>({
+   issues:reports.flatMap((report,index)=>(report.quality?.issues||[]).filter(issue=>issue.code!=='RECEIPT_DAY_BOOKING_VALUE').map(issue=>({
      code:issue.code,severity:issue.severity,message:issue.message,report_month:months[index],
      booking_number:issue.booking_number,event_date:issue.event_date,count:issue.count,
      affected_booking_numbers:issue.affected_booking_numbers,affected_payment_ids:issue.affected_payment_ids
    }))),
-   status:reports.some(r=>r.report_status==='ready_with_warnings')?'warning':'passed'
  };
+ quality.status=quality.issues.length?'warning':'passed';
+ const documents=Object.fromEntries(['quotation','proforma_invoice'].map(key=>{
+   const items=reports.map(r=>r.documents?.[key]);
+   return [key,{amount:items.every(Boolean)?addMoney(items,'amount'):null,
+     bookings:items.reduce((sum,item)=>sum+(item?.bookings||0),0),
+     records:items.flatMap(item=>item?.records||[])}];
+ }));
  const targets=enrichTargets(period,mergeTargets(months,targetsByMonth));
- return {selection:{start,end,months},period,finance,products,profitability,metadata,quality,targets,
+ return {selection:{start,end,months},period,finance,products,profitability,metadata,quality,targets,documents,
    monthly:months.map(m=>({month:m,bookings:byMonth.get(m).period.bookings,sales:byMonth.get(m).period.sales})),
    report_status:quality.status==='warning'?'ready_with_warnings':'ready'};
 }

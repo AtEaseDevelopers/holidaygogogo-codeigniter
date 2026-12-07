@@ -69,7 +69,8 @@ if ( ! function_exists('nav_modules'))
 
 			'powerbi_report' => array('label' => 'Power BI Report', 'group' => 'Reports', 'class' => 'Report', 'method' => 'PowerBI_Reports', 'hidden_from_grid' => true),
 			'powerbi_builder' => array('label' => 'Power BI Builder', 'group' => 'Reports', 'class' => 'Report', 'method' => 'PowerBI', 'hidden_from_grid' => true),
-			'monthly_sales_report' => array('label' => 'Monthly Sales Report', 'group' => 'Reports', 'class' => 'Monthly_Sales_Report'),
+			'monthly_sales_report' => array('label' => 'Monthly Sales Report V1', 'group' => 'Reports', 'class' => 'Monthly_Sales_Report', 'hidden_from_grid' => true),
+			'monthly_sales_report_v2' => array('label' => 'Monthly Sales Report', 'group' => 'Reports', 'class' => 'Monthly_Sales_Report_V2'),
 			'lead_ownership' => array('label' => 'Lead Ownership', 'group' => 'Reports', 'class' => 'Report', 'method' => 'Lead_Ownership_Dashboard'),
 			'leads_by_hour' => array('label' => 'Leads by Hour', 'group' => 'Reports', 'class' => 'Report', 'method' => 'Leads_By_Hour'),
 			'lead_reply_activity' => array('label' => 'Lead Reply Activity', 'group' => 'Reports', 'class' => 'Report', 'method' => 'Lead_Reply_Activity_Dashboard'),
@@ -230,6 +231,7 @@ if ( ! function_exists('nav_legacy_access'))
 				$edit = ($module === 'powerbi_builder') ? $view : false;
 				break;
 			case 'monthly_sales_report':
+			case 'monthly_sales_report_v2':
 				$view = $is_owner;
 				$edit = $is_owner;
 				break;
@@ -584,7 +586,7 @@ function nav_export_module_for_controller($class)
 		'product' => 'product_export_data', 'supplier' => 'product_export_data',
 		'master_product' => 'analysis_export_data', 'competitor_product' => 'analysis_export_data',
 		'our_product' => 'analysis_export_data', 'faq' => 'faq_export_data',
-		'report' => 'reports_export_data', 'monthly_sales_report' => 'reports_export_data', 'message_log' => 'reports_export_data',
+		'report' => 'reports_export_data', 'monthly_sales_report' => 'reports_export_data', 'monthly_sales_report_v2' => 'reports_export_data', 'message_log' => 'reports_export_data',
 	);
 	$class = strtolower((string) $class);
 	return isset($modules[$class]) ? $modules[$class] : null;
