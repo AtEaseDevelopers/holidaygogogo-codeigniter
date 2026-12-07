@@ -221,7 +221,7 @@
                                             <div class="btn-group">
                                                 <button type="button" data-toggle="dropdown" class="btn btn-light-primary btn-sm dropdown-toggle" style="padding-left:3px;"></button>
                                                 <div class="dropdown-menu">
-                                                    <?php if($this->session->level == 10) { ?>
+                                                    <?php if(!empty($can_manage_autocount)) { ?>
                                                         <?php if(in_array($supplier->AutocountSyncStatus, ['P', 'F'])) { ?>
                                                         <button onclick="Sync_Supplier(
                                                             '<?php echo str_replace('\'', '', $supplier->Name); ?>',
@@ -235,7 +235,7 @@
                                                         )" class="dropdown-item" style="font-size:11px;">Edit Autocount Code</button>
                                                     <?php } ?>
                                                     <a href="<?php echo base_url('Supplier/Update?supplier_id=') . $supplier->SupplierID; ?>" class="dropdown-item" style="font-size:11px;">Update Supplier</a>
-                                                    <?php if($this->session->level == 10) { ?>
+                                                    <?php if(!empty($can_manage_autocount)) { ?>
                                                     <button onclick="Delete_Supplier(
                                                         '<?php echo str_replace('\'', '', $supplier->Name); ?>',
                                                         <?php echo $supplier->SupplierID; ?>

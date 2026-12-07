@@ -17,6 +17,11 @@ class Supplier extends MY_Controller
 	{
 		$titles = array('tab_title' => 'HolidayGoGoGo | Supplier', 'breadcrumb_title' => 'Supplier');
 		$array['suppliers'] = $this->Supplier_Model->Read_Suppliers1();
+		$this->load->helper('supplier_autocount_access');
+		$array['can_manage_autocount'] = supplier_can_manage_autocount(
+			$this->session->userdata('level'),
+			$this->session->userdata('admin_id')
+		);
 		$this->load->view('layout/header', $titles);
 		$this->load->view('supplier/index', $array);
 		$this->load->view('layout/footer');
@@ -112,7 +117,8 @@ class Supplier extends MY_Controller
 	{
 		header('Content-Type: application/json');
 
-		if((int)$this->session->userdata('level') !== 10) {
+		$this->load->helper('supplier_autocount_access');
+		if(!supplier_can_manage_autocount($this->session->userdata('level'), $this->session->userdata('admin_id'))) {
 			echo json_encode(['success' => false, 'message' => 'Access denied.']);
 			return;
 		}
@@ -183,7 +189,8 @@ class Supplier extends MY_Controller
 	{
 		header('Content-Type: application/json');
 
-		if((int)$this->session->userdata('level') !== 10) {
+		$this->load->helper('supplier_autocount_access');
+		if(!supplier_can_manage_autocount($this->session->userdata('level'), $this->session->userdata('admin_id'))) {
 			echo json_encode(['success' => false, 'message' => 'Access denied.']);
 			return;
 		}
