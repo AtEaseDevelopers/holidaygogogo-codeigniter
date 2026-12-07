@@ -247,10 +247,14 @@ function initControls(){const latest=STATE.calendar.filter(r=>r.publication_stat
  $('mainPreset').value='month';$('mainStart').value=latest;$('mainEnd').value=latest;$('mainCompare').value=hasPrevious?'previous':'none';
  $('profitPreset').value='rolling12';$('profitEnd').value=latest;$('profitStart').value=monthsShift(latest,-11);$('profitCompare').value='previous';}
 function toggleManager(){const hidden=$('managerDetails').hidden;$('managerDetails').hidden=!hidden;$('toggleManager').textContent=hidden?'Minimize ▴':'Expand ▾';$('toggleManager').setAttribute('aria-expanded',String(hidden))}
-async function exportPdf(){const selected=selectedIds();if(!selected.length){notice('Choose at least one report graph to export.',true);return}
+let pdfExportRunning=false;
+async function exportPdf(){if(pdfExportRunning)return;const selected=selectedIds();if(!selected.length){notice('Choose at least one report graph to export.',true);return}
+ const button=$('exportPDF'),label=button.textContent;pdfExportRunning=true;button.disabled=true;button.textContent='Generating PDF…';button.setAttribute('aria-busy','true');
+ try{
  const savedQuery=data=>({start:data.report.selection.start,end:data.report.selection.end,compare_mode:data.comparison?'custom':'none',compare_start:data.comparison?.selection.start,compare_end:data.comparison?.selection.end});
  const payload={main:STATE.main?savedQuery(STATE.main):queryFor('main'),profit:STATE.profit?savedQuery(STATE.profit):queryFor('profit'),section_ids:selected,chart_modes:{booking_monthly:STATE.bookingTrendMode,completed_monthly:STATE.profitTrendMode,finalized_destination_profit:STATE.profitMode,rankings:STATE.rankModes},include_tables:true};
- try{await downloadEndpoint(API+'/pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},'HGGG_Three_Section_Report.pdf')}catch(e){notice(e.message,true)}
+ await downloadEndpoint(API+'/pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},'HGGG_Three_Section_Report.pdf')
+ }catch(e){notice(e.message,true)}finally{pdfExportRunning=false;button.disabled=false;button.textContent=label;button.removeAttribute('aria-busy')}
 }
 function refreshSeen(id){try{return localStorage.getItem('hggg-v2-refresh-seen:'+API)===id}catch{return false}}
 function markRefreshSeen(id){try{localStorage.setItem('hggg-v2-refresh-seen:'+API,id)}catch{}}
