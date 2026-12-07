@@ -11,7 +11,7 @@
 <div class="field"><label for="mainStart">From</label><input type="month" id="mainStart"></div><div class="field"><label for="mainEnd">To</label><input type="month" id="mainEnd"></div>
 <div class="field"><label for="mainCompare">Compare</label><select id="mainCompare"><option value="previous">Previous period</option><option value="none">None</option><option value="custom">Custom range</option></select></div>
 <div class="field mainCustom" hidden><label for="mainCompStart">Compare from</label><input type="month" id="mainCompStart"></div><div class="field mainCustom" hidden><label for="mainCompEnd">Compare to</label><input type="month" id="mainCompEnd"></div><button id="applyMain" class="primary">Apply</button></div></div>
-<div id="mainMeta" class="tiny"></div><div id="salesBody"></div><div id="bookingsBody"></div>
+<div id="mainMeta" class="tiny" hidden></div><div id="salesBody"></div><div id="bookingsBody"></div>
 <div id="filtersProfit" class="card filters"><h3>Profitability Analysis Period</h3><div class="controlbar">
 <div class="field"><label for="profitPreset">Period</label><select id="profitPreset"><option value="rolling12">Rolling 12 months</option><option value="year">Calendar year</option><option value="custom">Custom range</option></select></div>
 <div class="field"><label for="profitStart">From</label><input type="month" id="profitStart"></div><div class="field"><label for="profitEnd">To</label><input type="month" id="profitEnd"></div><div class="field"><label for="profitCompare">Compare</label><select id="profitCompare"><option value="previous">Previous period</option><option value="none">None</option><option value="custom">Custom range</option></select></div>
