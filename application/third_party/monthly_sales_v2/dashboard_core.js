@@ -240,7 +240,7 @@ function applyPreset(prefix){const p=$(prefix+'Preset').value,from=$(prefix+'Sta
 function reportStatus(month){const r=STATE.calendar.find(x=>x.month===month);return r?.publication_status==='published'?'Generated':'Not generated'}
 function showCompactStatus(){const dateparts=new Intl.DateTimeFormat('en-US',{year:'numeric',month:'2-digit',timeZone:'Asia/Kuala_Lumpur'}).formatToParts(new Date());const d=Object.fromEntries(dateparts.map(x=>[x.type,x.value]));const today=d.year+'-'+d.month;const r=monthsShift(today,-1),item=STATE.calendar.find(x=>x.month===r);
  $('latestMonthSummary').innerHTML=`Latest reporting month: <strong>${E(monthName(r))}</strong> <span class="status ${item?.publication_status==='published'?'':'missing'}">${E(reportStatus(r))}</span> · Last updated: <strong>${E(nowText(item?.updated_at))}</strong>`;}
-function renderCalendar(){const rows=[...STATE.calendar].sort((a,b)=>b.month.localeCompare(a.month));$('monthsBody').innerHTML=rows.map(r=>{const month=r.month,ready=r.publication_status==='published';return `<tr><td><strong>${E(monthName(month))}</strong>${month===currentReportingMonth()?'<div class="tiny">Month-to-date</div>':''}</td><td>${r.needs_rebuild?'<span class="status missing">Needs regeneration</span>':ready?'<span class="status">Generated</span>':'<span class="status missing">Not generated</span>'}</td><td>${E(fmt(r.revision_count||0))}</td><td>${E(nowText(r.updated_at))}</td><td>${E(dateRange(r.input_date_ranges?.booking?.all))}</td><td>${E(dateRange(r.input_date_ranges?.payment?.all))}</td><td><button class="sm" data-history="${E(month)}">History</button> ${CAN_GENERATE?`<button class="sm" data-generate="${E(month)}">${ready?'Regenerate':'Generate'}</button>`:''} ${ready&&CAN_EXPORT?`<button class="sm" data-excel="${E(month)}">Excel</button>`:''}</td></tr>`}).join('');showCompactStatus();}
+function renderCalendar(){const rows=[...STATE.calendar].sort((a,b)=>b.month.localeCompare(a.month));$('monthsBody').innerHTML=rows.map(r=>{const month=r.month,ready=r.publication_status==='published';return `<tr><td><strong>${E(monthName(month))}</strong>${month===currentReportingMonth()?'<div class="tiny">Month-to-date</div>':''}</td><td>${r.needs_rebuild?'<span class="status missing">Needs regeneration</span>':ready?'<span class="status">Generated</span>':'<span class="status missing">Not generated</span>'}</td><td>${E(fmt(r.revision_count||0))}</td><td>${E(nowText(r.updated_at))}</td><td>${E(dateRange(r.input_date_ranges?.booking?.all))}</td><td>${E(dateRange(r.input_date_ranges?.payment?.all))}</td><td><button class="sm" data-history="${E(month)}">History</button> ${ready&&CAN_EXPORT?`<button class="sm" data-excel="${E(month)}">Excel</button>`:''}</td></tr>`}).join('');showCompactStatus();}
 async function reloadCalendar(){STATE.calendar=await getCalendar();renderCalendar()}
 function initControls(){const latest=STATE.calendar.filter(r=>r.publication_status==='published').map(r=>r.month).sort().at(-1)||STATE.calendar.map(r=>r.month).sort().at(-1);
  const hasPrevious=STATE.calendar.some(r=>r.month===monthsShift(latest,-1)&&r.publication_status==='published'&&!r.needs_rebuild);
@@ -326,7 +326,7 @@ function bindEvents(){
  for(const x of ['main','profit'])$(x+'Compare').addEventListener('change',()=>document.querySelectorAll('.'+x+'Custom').forEach(el=>el.hidden=$(x+'Compare').value!=='custom'));
  $('applyMain').addEventListener('click',()=>loadMain().catch(e=>notice(e.message,true)));$('applyProfit').addEventListener('click',()=>loadProfit().catch(e=>notice(e.message,true)));
  const refreshBtn=$('refresh');if(refreshBtn)refreshBtn.addEventListener('click',startRefresh);
- $('fullRebuild').hidden=!CAN_GENERATE;$('fullRebuild').addEventListener('click',()=>startRefresh(true));
+ $('fullRebuild').hidden=true;$('fullRebuild').addEventListener('click',()=>startRefresh(true));
  $('dismissRefresh').addEventListener('click',dismissRefreshDialog);$('retryRefresh').addEventListener('click',startRefresh);
  $('refreshDialog').addEventListener('cancel',e=>{e.preventDefault();dismissRefreshDialog()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollRefresh({restore:true})});
@@ -363,7 +363,7 @@ function bindEvents(){
    }
    document.body.classList.add('pdf-report');notice('');return;
  }
- bindEvents();$('openJob').hidden=!CAN_GENERATE;$('exportToolbar').hidden=!CAN_EXPORT;
+ bindEvents();$('openJob').hidden=true;$('exportToolbar').hidden=!CAN_EXPORT;
  await pollRefresh({restore:true});
  await reloadCalendar();initControls();
  if(!STATE.calendar.some(r=>r.publication_status==='published')){notice('No reports generated yet. Click Refresh to generate all available months in the background.');return;}
