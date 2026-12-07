@@ -217,6 +217,42 @@ class Supplier_Model extends CI_Model
 		return $this->db->get('supplier')->row();
 	}
 
+	/**
+	 * Count everything that still points at this supplier, so the UI can warn
+	 * before a (soft) delete. Covers the three SupplierID foreign references
+	 * (payment, product, booking_supplier_invoice) plus the free-text
+	 * costing_booking_items.supplier name link. Only active rows are counted
+	 * (Status != 'N'); the free-text match is case-insensitive on Name.
+	 */
+	public function count_relationships($supplier_id, $name = '')
+	{
+		$links = [];
+
+		$this->db->where('SupplierID', $supplier_id);
+		$this->db->where('Status !=', 'N');
+		$payments = $this->db->count_all_results('payment');
+		if($payments > 0) { $links['Payment'] = $payments; }
+
+		$this->db->where('SupplierID', $supplier_id);
+		$this->db->where('Status !=', 'N');
+		$products = $this->db->count_all_results('product');
+		if($products > 0) { $links['Product'] = $products; }
+
+		$this->db->where('SupplierID', $supplier_id);
+		$this->db->where('Status !=', 'N');
+		$invoices = $this->db->count_all_results('booking_supplier_invoice');
+		if($invoices > 0) { $links['Supplier Invoice'] = $invoices; }
+
+		$name = trim((string)$name);
+		if($name !== '') {
+			$this->db->where('LOWER(TRIM(supplier)) =', strtolower($name));
+			$items = $this->db->count_all_results('costing_booking_items');
+			if($items > 0) { $links['Costing Item'] = $items; }
+		}
+
+		return $links;
+	}
+
 	public function get_all_suppliers_for_mapping()
 	{
 		$this->db->select('Name, SupplierCode');

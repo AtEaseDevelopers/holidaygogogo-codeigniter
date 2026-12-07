@@ -222,17 +222,25 @@
                                                 <button type="button" data-toggle="dropdown" class="btn btn-light-primary btn-sm dropdown-toggle" style="padding-left:3px;"></button>
                                                 <div class="dropdown-menu">
                                                     <?php if($this->session->level == 10) { ?>
-                                                    <button onclick="Delete_Record(
-                                                        '<?php echo base_url('assets/image/sweetalert.jpg'); ?>',
-                                                        '<?php echo 'Supplier Record : ' . str_replace('\'', '', $supplier->Name); ?>',
-                                                        '<?php echo base_url('Supplier/Delete'); ?>',
-                                                        'supplier_id',
-                                                        <?php echo $supplier->SupplierID; ?>,
-                                                        '<?php echo $supplier->Status; ?>',
-                                                        '<?php if(strpos($current_url, '?') == true) { echo base_url('Supplier?') . (explode('?', $current_url))[1]; } else { echo base_url('Supplier'); } ?>'
-                                                    )" class="dropdown-item" style="color:#E37383; font-size:11px;">Delete Supplier</button>
+                                                        <?php if(in_array($supplier->AutocountSyncStatus, ['P', 'F'])) { ?>
+                                                        <button onclick="Sync_Supplier(
+                                                            '<?php echo str_replace('\'', '', $supplier->Name); ?>',
+                                                            <?php echo $supplier->SupplierID; ?>
+                                                        )" class="dropdown-item" style="color:#1BC5BD; font-size:11px;">Sync To Autocount</button>
+                                                        <?php } ?>
+                                                        <button onclick="Edit_Supplier_Code(
+                                                            '<?php echo str_replace('\'', '', $supplier->Name); ?>',
+                                                            <?php echo $supplier->SupplierID; ?>,
+                                                            '<?php echo htmlspecialchars((string)$supplier->SupplierCode, ENT_QUOTES); ?>'
+                                                        )" class="dropdown-item" style="font-size:11px;">Edit Autocount Code</button>
                                                     <?php } ?>
                                                     <a href="<?php echo base_url('Supplier/Update?supplier_id=') . $supplier->SupplierID; ?>" class="dropdown-item" style="font-size:11px;">Update Supplier</a>
+                                                    <?php if($this->session->level == 10) { ?>
+                                                    <button onclick="Delete_Supplier(
+                                                        '<?php echo str_replace('\'', '', $supplier->Name); ?>',
+                                                        <?php echo $supplier->SupplierID; ?>
+                                                    )" class="dropdown-item" style="color:#E37383; font-size:11px;">Delete Supplier</button>
+                                                    <?php } ?>
                                                 </div>
                                             </div>
                                         </td>
@@ -256,4 +264,142 @@
     $('#reset').click(function() {
         Reset('<?php echo base_url('Supplier'); ?>');
     });
+
+    <?php $listing_redirect = (strpos($current_url, '?') == true) ? base_url('Supplier?') . (explode('?', $current_url))[1] : base_url('Supplier'); ?>
+    var supplier_sweetalert = '<?php echo base_url('assets/image/sweetalert.jpg'); ?>';
+    var supplier_listing_url = '<?php echo $listing_redirect; ?>';
+
+    function Sync_Supplier(name, supplier_id) {
+        const swalWithBootstrapButtons = Swal.mixin({
+            customClass: { confirmButton: 'btn btn-light-success m-2', cancelButton: 'btn btn-danger m-2' },
+            buttonsStyling: true
+        });
+        swalWithBootstrapButtons.fire({
+            width: 550,
+            background: 'url(' + supplier_sweetalert + ')',
+            icon: 'warning',
+            title: 'Sync To Autocount : ' + name + ' ?',
+            text: 'This will push this supplier to AutoCount now.',
+            confirmButtonText: 'Confirm',
+            cancelButtonText: 'Cancel',
+            showCancelButton: true
+        }).then((action) => {
+            if(action.isConfirmed) {
+                Swal.fire({
+                    width: 550,
+                    background: 'url(' + supplier_sweetalert + ')',
+                    title: 'Syncing To Autocount...',
+                    allowOutsideClick: false,
+                    allowEscapeKey: false,
+                    didOpen: () => { Swal.showLoading(); }
+                });
+                $.ajax({
+                    url: '<?php echo base_url('Supplier/Sync') ?>',
+                    type: 'post',
+                    data: { supplier_id: supplier_id },
+                    dataType: 'json',
+                    success: function(res) {
+                        if(res && res.success) {
+                            Display_Message(supplier_sweetalert, 'Supplier Record : ' + name + ' Successfully Synced To Autocount', supplier_listing_url);
+                        } else {
+                            Display_Message(supplier_sweetalert, 'Sync Failed : ' + ((res && res.message) ? res.message : 'Unknown error'), supplier_listing_url);
+                        }
+                    },
+                    error: function() {
+                        Display_Message(supplier_sweetalert, 'Sync Request Could Not Be Completed', null);
+                    }
+                });
+            }
+        });
+    }
+
+    function Delete_Supplier(name, supplier_id) {
+        var delete_url = '<?php echo base_url('Supplier/Delete?supplier_id='); ?>' + supplier_id;
+        $.ajax({
+            url: '<?php echo base_url('Supplier/Relationships') ?>',
+            type: 'get',
+            data: { supplier_id: supplier_id },
+            dataType: 'json',
+            success: function(res) {
+                var warning = '';
+                if(res && res.linked) {
+                    var lines = [];
+                    $.each(res.counts, function(label, count) {
+                        lines.push(count + ' ' + label + (count > 1 ? 's' : '') + '');
+                    });
+                    warning =
+                        '<div style="color:#E37383; font-weight:bold; margin-bottom:8px;">This supplier is still linked to:</div>' +
+                        '<div style="text-align:left; display:inline-block;">&bull; ' + lines.join('<br>&bull; ') + '</div>' +
+                        '<div style="margin-top:10px;">Deleting will not remove those records; they will keep referencing this supplier.</div>';
+                }
+                const swalWithBootstrapButtons = Swal.mixin({
+                    customClass: { confirmButton: 'btn btn-light-success m-2', cancelButton: 'btn btn-danger m-2' },
+                    buttonsStyling: true
+                });
+                swalWithBootstrapButtons.fire({
+                    width: 550,
+                    background: 'url(' + supplier_sweetalert + ')',
+                    icon: res && res.linked ? 'warning' : 'question',
+                    title: 'Delete Supplier Record : ' + name + ' ?',
+                    html: warning,
+                    confirmButtonText: res && res.linked ? 'Delete Anyway' : 'Confirm',
+                    cancelButtonText: 'Cancel',
+                    showCancelButton: true
+                }).then((action) => {
+                    if(action.isConfirmed) {
+                        $.ajax({
+                            url: delete_url,
+                            type: 'get',
+                            success: function() {
+                                Display_Message(supplier_sweetalert, 'Supplier Record : ' + name + ' Successfully Deleted', supplier_listing_url);
+                            },
+                            error: function() {
+                                Display_Message(supplier_sweetalert, 'Supplier Record : ' + name + ' Could Not Be Deleted', null);
+                            }
+                        });
+                    }
+                });
+            },
+            error: function() {
+                Display_Message(supplier_sweetalert, 'Could Not Check Supplier Links', null);
+            }
+        });
+    }
+
+    function Edit_Supplier_Code(name, supplier_id, current_code) {
+        Swal.fire({
+            width: 550,
+            background: 'url(' + supplier_sweetalert + ')',
+            title: 'Edit Autocount Code',
+            html: 'Supplier Record : <strong>' + name + '</strong>',
+            input: 'text',
+            inputValue: current_code,
+            inputPlaceholder: 'e.g. 400-A001',
+            showCancelButton: true,
+            confirmButtonText: 'Save',
+            cancelButtonText: 'Cancel',
+            customClass: { confirmButton: 'btn btn-light-success m-2', cancelButton: 'btn btn-danger m-2' },
+            buttonsStyling: true
+        }).then((action) => {
+            if(action.isConfirmed) {
+                var code = (action.value || '').toUpperCase();
+                $.ajax({
+                    url: '<?php echo base_url('Supplier/UpdateCode') ?>',
+                    type: 'post',
+                    data: { supplier_id: supplier_id, supplier_code: code },
+                    dataType: 'json',
+                    success: function(res) {
+                        if(res && res.success) {
+                            Display_Message(supplier_sweetalert, 'Supplier Record : ' + name + ' Autocount Code Updated', supplier_listing_url);
+                        } else {
+                            Display_Message(supplier_sweetalert, (res && res.message) ? res.message : 'Autocount Code Could Not Be Updated', null);
+                        }
+                    },
+                    error: function() {
+                        Display_Message(supplier_sweetalert, 'Autocount Code Could Not Be Updated', null);
+                    }
+                });
+            }
+        });
+    }
 </script>

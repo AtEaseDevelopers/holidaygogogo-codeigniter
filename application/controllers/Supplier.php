@@ -103,6 +103,138 @@ class Supplier extends MY_Controller
 		}
 	}
 	
+	/**
+	 * Manually push a single supplier to AutoCount right now (owner-only).
+	 * Runs the exact per-record logic Cron::syncSupplier uses, but for one row,
+	 * bypassing the cutoff-date / batch-limit gating of the pending-queue read.
+	 */
+	function Sync()
+	{
+		header('Content-Type: application/json');
+
+		if((int)$this->session->userdata('level') !== 10) {
+			echo json_encode(['success' => false, 'message' => 'Access denied.']);
+			return;
+		}
+
+		$supplier_id = $this->input->post('supplier_id');
+		$row = $this->Supplier_Model->find($supplier_id);
+		if(empty($row)) {
+			echo json_encode(['success' => false, 'message' => 'Supplier not found.']);
+			return;
+		}
+		$supplier = get_object_vars($row);
+
+		$this->load->library('SupplierSync');
+		$this->load->helper('autocount');
+		$config = get_autocount_config();
+
+		try {
+			switch($supplier['AutocountSyncAction']) {
+				case 'C':
+					$result = $this->suppliersync->autocount_create($supplier, $config);
+					break;
+				case 'U':
+					$result = $this->suppliersync->autocount_update($supplier, $config);
+					break;
+				case 'D':
+					$result = $this->suppliersync->autocount_delete($supplier, $config);
+					break;
+				default:
+					$result = ['error' => 'Invalid Autocount sync action.'];
+			}
+
+			if(isset($result['status']) && ($result['status'] == 201 || $result['status'] == 204) && $result['error'] === null) {
+				$update = [
+					'AutocountSyncStatus'  => 'S',
+					'AutocountSyncMessage' => json_encode($result)
+				];
+				if(isset($result['docNo']) && !empty($result['docNo'])) {
+					$update['SupplierCode'] = $result['docNo'];
+				}
+				$this->Supplier_Model->update_by_id($supplier_id, $update);
+				echo json_encode(['success' => true, 'message' => 'Supplier synced to AutoCount successfully.']);
+			} else {
+				$this->Supplier_Model->update_by_id($supplier_id, [
+					'AutocountSyncStatus'  => 'F',
+					'AutocountSyncMessage' => json_encode($result)
+				]);
+				$error = isset($result['error']) && $result['error'] !== null
+					? (is_string($result['error']) ? $result['error'] : json_encode($result['error']))
+					: 'AutoCount sync failed.';
+				echo json_encode(['success' => false, 'message' => $error]);
+			}
+		} catch(\Exception $e) {
+			$this->Supplier_Model->update_by_id($supplier_id, [
+				'AutocountSyncStatus'  => 'F',
+				'AutocountSyncMessage' => $e->getMessage()
+			]);
+			echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+		}
+	}
+
+	/**
+	 * Correct a supplier's AutoCount Creditor Code by hand (owner-only).
+	 * This only fixes our stored value and marks the row Synced — it does NOT
+	 * push to AutoCount (used when the creditor already exists there and only
+	 * our link/code was wrong). Action is set to 'U' so a later edit re-syncs.
+	 */
+	function UpdateCode()
+	{
+		header('Content-Type: application/json');
+
+		if((int)$this->session->userdata('level') !== 10) {
+			echo json_encode(['success' => false, 'message' => 'Access denied.']);
+			return;
+		}
+
+		$supplier_id = $this->input->post('supplier_id');
+		$row = $this->Supplier_Model->find($supplier_id);
+		if(empty($row)) {
+			echo json_encode(['success' => false, 'message' => 'Supplier not found.']);
+			return;
+		}
+
+		$code = strtoupper(trim((string)$this->input->post('supplier_code')));
+
+		$this->Supplier_Model->update_by_id($supplier_id, [
+			'SupplierCode'         => ($code === '' ? null : $code),
+			'AutocountSyncAction'  => 'U',
+			'AutocountSyncStatus'  => 'S',
+			'AutocountSyncMessage' => json_encode([
+				'manual_code_fix' => true,
+				'code'            => $code,
+				'by'              => $this->session->userdata('admin_id'),
+				'at'              => date('Y-m-d H:i:s')
+			])
+		]);
+
+		echo json_encode(['success' => true, 'code' => $code]);
+	}
+
+	/**
+	 * Report what still references a supplier, for a pre-delete warning.
+	 * Returns JSON: { linked: bool, counts: { "Payment": 3, ... }, total: n }.
+	 */
+	function Relationships()
+	{
+		header('Content-Type: application/json');
+
+		$supplier_id = $this->input->get('supplier_id');
+		$row = $this->Supplier_Model->find($supplier_id);
+		if(empty($row)) {
+			echo json_encode(['linked' => false, 'counts' => new stdClass(), 'total' => 0]);
+			return;
+		}
+
+		$counts = $this->Supplier_Model->count_relationships($supplier_id, $row->Name);
+		echo json_encode([
+			'linked' => !empty($counts),
+			'counts' => (object)$counts,
+			'total'  => array_sum($counts)
+		]);
+	}
+
 	function Download() {
 		$spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
 		$spreadsheet->getActiveSheet()->setTitle('Supplier Records');
