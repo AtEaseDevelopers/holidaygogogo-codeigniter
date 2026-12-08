@@ -160,11 +160,21 @@ function renderSales(payload){const r=payload.report,p=payload.comparison,s=r.sa
  html+=`<article class="card wide exportable" data-export="destination_cash_flow"><h3>Destination Cash Flow — Payment In Vs Payment Out</h3><div class="legend"><span class="dot"></span>Payment In &nbsp; <span class="dot orange"></span>Payment Out</div>${groupedCash(dest)}<div class="chart-sub">All Destinations · Complete List</div>${uiTable(dest,[['Destination',x=>x.name],['Payment In',x=>money(x.payment_in)],['Payment Out',x=>money(x.payment_out)],['Net',x=>money(x.net_flow)]])}</article></section>`;
  $('salesBody').innerHTML=html;
 }
+function cancellationReasonsCard(data,prior){
+ const title='Top 5 Cancellation Reasons';
+ if(!data)return block(title,'','<p class="tiny">Cancellation reason data is unavailable.</p>','booking_cancellation_reasons');
+ const rows=A(data.reasons),max=Math.max(1,...rows.map(x=>x.bookings));
+ const summary=kpis([['Total Cancellation Rate',data.rate_pct,prior?.rate_pct,percent],['Revenue Lost',data.revenue_lost,prior?.revenue_lost,money]]);
+ const bars=rows.map(x=>`<div class="goal"><div class="name"><strong>${E(x.name)}</strong><strong>${N(x.rate_pct)===null?'N/A':E(Math.round(x.rate_pct))+'%'}</strong></div><div class="flex"><div class="goal-track" style="flex:1;height:12px"><span class="goal-fill" style="width:${Math.max(0,Math.min(100,100*x.bookings/max)).toFixed(2)}%"></span></div><span class="tiny">${E(fmt(x.bookings))} bookings</span></div></div>`).join('')||'<p class="tiny">No cancellation reasons recorded for bookings created in this period.</p>';
+ const note=`${fmt(data.cancelled_bookings)} of ${fmt(data.total_bookings)} booking confirmations created in the selected period are currently cancelled. Each reason’s percentage uses all ${fmt(data.total_bookings)} booking confirmations as the denominator. Revenue lost is their current booking value (NetTotal). Drafts, quotations, pro forma invoices and deleted bookings are excluded. Based on current cancellation status, rather than the cancellation event date.`;
+ return block(title,'By booking creation date · Current cancellation status',summary+bars+`<div class="method">${E(note)}</div>`,'booking_cancellation_reasons');
+}
 function renderBookings(payload){const r=payload.report,p=payload.comparison,b=r.bookings,o=p?.bookings||{},t=r.targets;
  let html=`<section id="booking-section">${sectionTitle('2','Booking Performance','Includes bookings created in the selected period, regardless of when customers make payments. Booking value is not cash received.',labelRange(r))}`;
  const excluded=A(r.quality?.issues).filter(x=>x.code==='BOOKING_VALUE_HISTORY_INCOMPLETE');
  if(excluded.length)html+='<div class="notice warn" role="status"><strong>Booking totals exclude records with unverified value history.</strong> '+[...new Set(excluded.map(x=>x.message))].map(E).join(' ')+'</div>';
  html+=block('Booking Overview','',kpis([['New Booking Value',b.new_value,o.new_value],['New Bookings',b.new_count,o.new_count,fmt],['Average Booking Value',b.avg,o.avg],['Cancellations In Period',b.cancellations_in_period,o.cancellations_in_period,fmt]]),'booking_summary');
+ html+=cancellationReasonsCard(b.cancellation_reasons,o.cancellation_reasons);
  html+=block('Quotation & Pro Forma Invoice Amounts','Each booking is counted once per document stage entered in the selected month. Values use the stage-entry date and are shown separately from New Booking Value.',kpis([['Quotation Amount',b.quotation_amount,o.quotation_amount,money],['Quotations',b.quotation_count,o.quotation_count,fmt],['Pro Forma Invoice Amount',b.proforma_invoice_amount,o.proforma_invoice_amount,money],['Pro Forma Invoices',b.proforma_invoice_count,o.proforma_invoice_count,fmt]]),'booking_document_amounts');
  const k=STATE.bookingTrendMode;
  const mode=`<div class="mode"><button class="sm ${k==='new_value'?'active':''}" data-book-trend="new_value">Booking Value</button><button class="sm ${k==='new_count'?'active':''}" data-book-trend="new_count">Booking Count</button></div>`;

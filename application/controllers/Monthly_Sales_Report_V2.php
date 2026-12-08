@@ -281,7 +281,14 @@ class Monthly_Sales_Report_V2 extends MY_Controller
         if (isset($result['error'])) {
             throw new InvalidArgumentException($result['error']);
         }
-        return $result['payload'];
+        $payload = $result['payload'];
+        $this->load->model('Monthly_Sales_V2_Cancellation_Model');
+        foreach (array('report', 'comparison') as $key) {
+            if (empty($payload[$key])) { continue; }
+            $selection = $payload[$key]['selection'];
+            $payload[$key]['bookings']['cancellation_reasons'] = $this->Monthly_Sales_V2_Cancellation_Model->summary($selection['start'], $selection['end']);
+        }
+        return $payload;
     }
 
     private function targets(array $months)
@@ -332,7 +339,7 @@ class Monthly_Sales_Report_V2 extends MY_Controller
     private function pdf($input)
     {
         $allowed = array('cashflow_metrics', 'sales_monthly_trend', 'cash_movement', 'destination_cash_flow',
-            'booking_summary', 'booking_document_amounts', 'booking_monthly_trend', 'booking_value_targets_company',
+            'booking_summary', 'booking_document_amounts', 'booking_cancellation_reasons', 'booking_monthly_trend', 'booking_value_targets_company',
             'booking_value_targets_team', 'booking_value_targets_agent', 'bookings_by_source', 'bookings_by_agent',
             'bookings_by_team', 'bookings_by_product_type', 'bookings_by_region', 'bookings_by_status',
             'bookings_by_destination', 'booking_products', 'profit_monthly_trend', 'finalized_destination_profit');
