@@ -501,13 +501,14 @@
 																</button>
 															<?php } ?>
 														</div>
+														<?php // Keyed by GuestListID so the server resolves each passport by guest, not by array position (desync-proof). ?>
 														<?php if($passport_copy_exists) { ?>
-															<input type="hidden" name="existing_passport_copies[]" value="<?php echo $guest->PassportCopy; ?>">
+															<input type="hidden" name="existing_passport_copies[<?php echo $guest->GuestListID; ?>]" value="<?php echo $guest->PassportCopy; ?>">
 														<?php } elseif(!empty($guest->PassportCopy)) { ?>
 															<small class="text-muted d-block mt-2"><?php echo PASSPORT_DELETED_MESSAGE; ?></small>
-															<input type="hidden" name="existing_passport_copies[]" value="">
+															<input type="hidden" name="existing_passport_copies[<?php echo $guest->GuestListID; ?>]" value="">
 														<?php } else { ?>
-															<input type="hidden" name="existing_passport_copies[]" value="">
+															<input type="hidden" name="existing_passport_copies[<?php echo $guest->GuestListID; ?>]" value="">
 														<?php } ?>
 													</div>
 												</div>
@@ -1239,7 +1240,7 @@
 								<?php } ?>
 
 								$(`#guest-${gid}`).find(':input[required]').each(function() {
-									if (this.type === 'file' && $(this).closest('.card').find('input[name="existing_passport_copies[]"], input[name="new_passport_copies[]"]').filter(function() { return $.trim(this.value) !== ''; }).length) return;
+									if (this.type === 'file' && $(this).closest('.card').find('input[name^="existing_passport_copies["], input[name^="new_passport_copies["]').filter(function() { return $.trim(this.value) !== ''; }).length) return;
 									if ($.trim($(this).val() || '') === '') {
 										var label = $(this).closest('.form-group, .col-md-6').find('label').first().text().replace(/\*/g, '').trim();
 										if (label && missing.indexOf(label) === -1) missing.push(label);
@@ -1291,7 +1292,7 @@
 								<?php } ?>
 
 								$(`#guest-${gid}`).find(':input[required]').each(function() {
-									if (this.type === 'file' && $(this).closest('.card').find('input[name="existing_passport_copies[]"], input[name="new_passport_copies[]"]').filter(function() { return $.trim(this.value) !== ''; }).length) return;
+									if (this.type === 'file' && $(this).closest('.card').find('input[name^="existing_passport_copies["], input[name^="new_passport_copies["]').filter(function() { return $.trim(this.value) !== ''; }).length) return;
 									if ($.trim($(this).val() || '') === '') {
 										var label = $(this).closest('.form-group, .col-md-6').find('label').first().text().replace(/\*/g, '').trim();
 										if (label && missing.indexOf(label) === -1) missing.push(label);
@@ -1575,14 +1576,29 @@
 						if (response && response.status === 'ok' && response.filename) {
 							// Stash the returned path in the parallel hidden input so
 							// both auto_save and normal submit see it.
-							var hiddenName = isNew ? 'new_passport_copies[]' : 'existing_passport_copies[]';
-							var $hidden = $input.closest('.custom-file').parent().find('input[type="hidden"][name="' + hiddenName + '"]');
+							// Existing guests' hidden input is keyed by GuestListID
+							// (existing_passport_copies[<id>]) so the server resolves
+							// passports by guest, not position. New-guest rows have no id
+							// yet, so they stay positional (new_passport_copies[]).
+							var guestId = $input.data('guest-id');
+							var hiddenName = isNew ? 'new_passport_copies[]' : ('existing_passport_copies[' + guestId + ']');
+							// Scope the lookup to the passport-copy column (.col-md-6),
+							// which is where the view pre-renders exactly ONE
+							// existing_passport_copies[] hidden input per guest (it sits
+							// as a sibling of the .d-flex wrapper, NOT inside it). We must
+							// UPDATE that pre-rendered input in place — if we searched the
+							// narrower .custom-file/.d-flex wrapper it would never be found,
+							// and the fallback below would append a DUPLICATE hidden input,
+							// adding an extra element to the existing_passport_copies[]
+							// array. That desyncs it from guests[] and makes the server's
+							// index-aligned merge loop wipe passports on save.
+							var $col = $input.closest('.col-md-6');
+							if ($col.length === 0) $col = $input.closest('.custom-file').parent();
+							var $hidden = $col.find('input[type="hidden"][name="' + hiddenName + '"]');
 							if ($hidden.length === 0) {
-								// Existing guest with no prior passport — the view
-								// renders an empty existing_passport_copies hidden
-								// input, but only in that positional slot. Create one
-								// if missing (defensive; shouldn't usually hit this).
-								$hidden = $('<input type="hidden" name="' + hiddenName + '">').appendTo($input.closest('.custom-file').parent());
+								// No pre-rendered hidden (e.g. a new-guest row) — create a
+								// single one in this guest's column.
+								$hidden = $('<input type="hidden" name="' + hiddenName + '">').appendTo($col);
 							}
 							$hidden.val(response.filename);
 							$label.text('File uploaded');
