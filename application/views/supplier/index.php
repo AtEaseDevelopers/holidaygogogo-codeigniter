@@ -390,7 +390,7 @@
                     dataType: 'json',
                     success: function(res) {
                         if(res && res.success) {
-                            Display_Message(supplier_sweetalert, 'Supplier Record : ' + name + ' Autocount Code Updated', supplier_listing_url);
+                            Display_Message(supplier_sweetalert, 'Supplier Record : ' + name + ' Autocount Code Successfully Updated', supplier_listing_url);
                         } else {
                             Display_Message(supplier_sweetalert, (res && res.message) ? res.message : 'Autocount Code Could Not Be Updated', null);
                         }

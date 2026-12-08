@@ -52,28 +52,18 @@ class Guest_List extends CI_Controller
 			// Handle passport copy file uploads for new guests
 			$new_passport_copy_paths = $this->handle_passport_uploads('new_passport_copies', $booking_id);
 			
-			// Set uploaded file paths in POST data - ensure array indices match guest indices
+			// Set uploaded file paths in POST data, resolved by GuestListID so a
+			// desynced existing_passport_copies payload can't wipe/cross-assign.
 			if (!empty($this->input->post('guests'))) {
-				// Get the number of guests being updated
-				$guest_count = count($this->input->post('guests'));
-				$passport_copies_array = array();
-				for ($i = 0; $i < $guest_count; $i++) {
-					// Check if new file was uploaded for this guest
-					if (isset($passport_copy_paths[$i]) && !empty($passport_copy_paths[$i])) {
-						$passport_copies_array[$i] = $passport_copy_paths[$i];
-					} 
-					// Otherwise, keep existing file if available
-					elseif (!empty($this->input->post('existing_passport_copies')) && isset($this->input->post('existing_passport_copies')[$i]) && !empty($this->input->post('existing_passport_copies')[$i])) {
-						$passport_copies_array[$i] = $this->input->post('existing_passport_copies')[$i];
-					}
-					// If neither exists, set to empty string (will be saved as null in model)
-					else {
-						$passport_copies_array[$i] = '';
-					}
-				}
-				$_POST['passport_copies'] = $passport_copies_array;
+				$this->load->helper('guest_list_passport');
+				$existing_by_id = $this->input->post('existing_passport_copies');
+				$_POST['passport_copies'] = gl_resolve_passport_copies(
+					$this->input->post('guests'),
+					$passport_copy_paths,
+					is_array($existing_by_id) ? $existing_by_id : array()
+				);
 			}
-			
+
 			// Handle new guests passport copies
 			if (!empty($new_passport_copy_paths)) {
 				$_POST['new_passport_copies'] = $new_passport_copy_paths;
@@ -981,18 +971,13 @@ class Guest_List extends CI_Controller
 		$new_passport_copy_paths = $this->handle_passport_uploads('new_passport_copies', $booking_id);
 
 		if (!empty($this->input->post('guests'))) {
-			$guest_count = count($this->input->post('guests'));
-			$passport_copies_array = array();
-			for ($i = 0; $i < $guest_count; $i++) {
-				if (isset($passport_copy_paths[$i]) && !empty($passport_copy_paths[$i])) {
-					$passport_copies_array[$i] = $passport_copy_paths[$i];
-				} elseif (!empty($this->input->post('existing_passport_copies')) && isset($this->input->post('existing_passport_copies')[$i]) && !empty($this->input->post('existing_passport_copies')[$i])) {
-					$passport_copies_array[$i] = $this->input->post('existing_passport_copies')[$i];
-				} else {
-					$passport_copies_array[$i] = '';
-				}
-			}
-			$_POST['passport_copies'] = $passport_copies_array;
+			$this->load->helper('guest_list_passport');
+			$existing_by_id = $this->input->post('existing_passport_copies');
+			$_POST['passport_copies'] = gl_resolve_passport_copies(
+				$this->input->post('guests'),
+				$passport_copy_paths,
+				is_array($existing_by_id) ? $existing_by_id : array()
+			);
 		}
 
 		if (!empty($new_passport_copy_paths)) {
@@ -1055,70 +1040,53 @@ class Guest_List extends CI_Controller
 			mkdir($upload_path, 0755, true);
 		}
 		
-		// Handle multiple file uploads
+		// Handle multiple file uploads. This returns ONLY paths for files freshly
+		// uploaded in this submit, indexed by file-input position. Preserving a
+		// guest's already-stored passport when no new file is sent is owned by
+		// gl_resolve_passport_copies() (keyed by GuestListID), so there is no
+		// positional existing-file fallback here.
 		if (isset($_FILES[$field_name]) && is_array($_FILES[$field_name]['name'])) {
 			$file_count = count($_FILES[$field_name]['name']);
-			$existing_field = str_replace('new_', '', $field_name);
 			$allowed_extensions = array('pdf', 'jpg', 'jpeg', 'png', 'gif');
 			$max_size = 10240 * 1024; // 10MB in bytes
-			
+
 			for ($i = 0; $i < $file_count; $i++) {
-				// Check if file was uploaded for this index
-				if (isset($_FILES[$field_name]['name'][$i]) && !empty($_FILES[$field_name]['name'][$i]) && $_FILES[$field_name]['error'][$i] == UPLOAD_ERR_OK) {
-					$tmp_name = $_FILES[$field_name]['tmp_name'][$i];
-					$original_name = $_FILES[$field_name]['name'][$i];
-					$file_size = $_FILES[$field_name]['size'][$i];
-					
-					// Validate file size
-					if ($file_size > $max_size) {
-						log_message('error', 'Passport upload failed: File too large for guest index ' . $i);
-						// Keep existing file if available
-						$existing_key = 'existing_' . $existing_field;
-						if (!empty($this->input->post($existing_key)) && isset($this->input->post($existing_key)[$i]) && !empty($this->input->post($existing_key)[$i])) {
-							$uploaded_paths[$i] = $this->input->post($existing_key)[$i];
-						}
-						continue;
-					}
-					
-					// Get file extension
-					$file_extension = strtolower(pathinfo($original_name, PATHINFO_EXTENSION));
-					
-					// Validate file type
-					if (!in_array($file_extension, $allowed_extensions)) {
-						log_message('error', 'Passport upload failed: Invalid file type for guest index ' . $i);
-						// Keep existing file if available
-						$existing_key = 'existing_' . $existing_field;
-						if (!empty($this->input->post($existing_key)) && isset($this->input->post($existing_key)[$i]) && !empty($this->input->post($existing_key)[$i])) {
-							$uploaded_paths[$i] = $this->input->post($existing_key)[$i];
-						}
-						continue;
-					}
-					
-					// Generate encrypted filename
-					$encrypted_name = md5(uniqid(rand(), true) . time() . $i) . '.' . $file_extension;
-					$destination = $upload_path . $encrypted_name;
-					
-					// Move uploaded file
-					if (move_uploaded_file($tmp_name, $destination)) {
-						$uploaded_paths[$i] = 'assets/upload/passport/' . $encrypted_name;
-					} else {
-						log_message('error', 'Passport upload failed: Could not move file for guest index ' . $i);
-						// Keep existing file if available
-						$existing_key = 'existing_' . $existing_field;
-						if (!empty($this->input->post($existing_key)) && isset($this->input->post($existing_key)[$i]) && !empty($this->input->post($existing_key)[$i])) {
-							$uploaded_paths[$i] = $this->input->post($existing_key)[$i];
-						}
-					}
+				// Skip slots with no uploaded file for this index.
+				if (!isset($_FILES[$field_name]['name'][$i]) || empty($_FILES[$field_name]['name'][$i]) || $_FILES[$field_name]['error'][$i] != UPLOAD_ERR_OK) {
+					continue;
+				}
+				$tmp_name = $_FILES[$field_name]['tmp_name'][$i];
+				$original_name = $_FILES[$field_name]['name'][$i];
+				$file_size = $_FILES[$field_name]['size'][$i];
+
+				// Validate file size
+				if ($file_size > $max_size) {
+					log_message('error', 'Passport upload failed: File too large for guest index ' . $i);
+					continue;
+				}
+
+				// Get file extension
+				$file_extension = strtolower(pathinfo($original_name, PATHINFO_EXTENSION));
+
+				// Validate file type
+				if (!in_array($file_extension, $allowed_extensions)) {
+					log_message('error', 'Passport upload failed: Invalid file type for guest index ' . $i);
+					continue;
+				}
+
+				// Generate encrypted filename
+				$encrypted_name = md5(uniqid(rand(), true) . time() . $i) . '.' . $file_extension;
+				$destination = $upload_path . $encrypted_name;
+
+				// Move uploaded file
+				if (move_uploaded_file($tmp_name, $destination)) {
+					$uploaded_paths[$i] = 'assets/upload/passport/' . $encrypted_name;
 				} else {
-					// No new file uploaded, keep existing file if available
-					$existing_key = 'existing_' . $existing_field;
-					if (!empty($this->input->post($existing_key)) && isset($this->input->post($existing_key)[$i]) && !empty($this->input->post($existing_key)[$i])) {
-						$uploaded_paths[$i] = $this->input->post($existing_key)[$i];
-					}
+					log_message('error', 'Passport upload failed: Could not move file for guest index ' . $i);
 				}
 			}
 		}
-		
+
 		return $uploaded_paths;
 	}
 }
