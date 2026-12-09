@@ -79,6 +79,7 @@ if (is_file($logoPath)) {
 // ---- Hotel / flight extra page (screenshot layout). Only rendered when the
 // package carries any of this data, so legacy quotations are untouched. --------
 $this->load->helper('costing_quote');
+$this->load->helper('voucher_image');
 $qm = $quote_meta;
 $qv = function ($key) use ($qm) {
     return isset($qm[$key]) && $qm[$key] !== null ? trim((string) $qm[$key]) : '';
@@ -129,6 +130,27 @@ foreach ($quote_hotels as $h) {
 // Auto-collapse the Single Supp column when no hotel actually provided a value
 // (5 Oct 2026: some hotels don't give single supp — drop the all-dash column).
 $ShowSingleSupp = $ShowSingleSupp && costing_quote_hotel_rows_have_single_supp($HotelRows);
+
+// Keep the original pricing table first, followed by independent add-on tables.
+$PricingTables = array(array(
+    'title' => 'Pricing per person', 'primary' => true,
+    'columns' => $HotelColumns, 'title_label' => $HotelTitleLabel,
+    'show_single' => $ShowSingleSupp, 'rows' => $HotelRows, 'note' => $HotelNote,
+));
+foreach (costing_quote_extra_tables_normalize($qv('quote_extra_tables')) as $table) {
+    $rows = array();
+    foreach ($table['hotels'] as $row) {
+        $rows[] = array('name' => $row['hotel_name'], 'prices' => $row['prices'], 'single' => $row['single_supp_price']);
+    }
+    $note_html = $table['note'];
+    if ($note_html === strip_tags($note_html)) { $note_html = nl2br(html_escape($note_html)); }
+    $PricingTables[] = array(
+        'title' => $table['title'] !== '' ? $table['title'] : 'Additional pricing', 'primary' => false,
+        'columns' => $table['columns'], 'title_label' => $table['titleLabel'],
+        'show_single' => $table['showSingleSupp'] && costing_quote_hotel_rows_have_single_supp($rows),
+        'rows' => $rows, 'note' => inline_voucher_images_html(sanitize_voucher_content_html($note_html)),
+    );
+}
 
 // 4.4 Flight OPTIONS (each: title/airline + own schedule + pricing). Legacy data
 // without options falls back to a single option built from the package-level
@@ -238,7 +260,7 @@ $FooterNotesHtml = costing_quote_footer_notes_html(
     table.kv td.k { width: 26%; background: #f2f2f2; }
     table.data th, table.data td { border: 1px solid #444; padding: 5px 8px; font-size: 12px; word-wrap: break-word; overflow-wrap: break-word; }
     table.data th { background: #d9d9d9; text-align: center; }
-    .section-title { text-align: center; margin: 14px 0 6px 0; }
+    .section-title { text-align: center; margin: 14px 0 6px 0; page-break-after: avoid; }
     .note-row td { background: #f7f7f7; }
     /* Hotel note is rich-text now; drop the editor's <p> margins so it stays a tight note line. */
     .note-row td p { margin: 0; }
@@ -255,7 +277,7 @@ $FooterNotesHtml = costing_quote_footer_notes_html(
     .itinerary-table thead, .fare-price-label { font-weight: 900 !important; }
     .quote-content, .quote-content *,
     .tour-intro, .tour-intro *,
-    .hotel-pricing .note-row td, .hotel-pricing .note-row td * { font-weight: 400 !important; }
+    .hotel-pricing .note-row td { font-weight: 400 !important; }
     /* Leave room for the company address to wrap above the repeating divider. */
     @page { margin: 182px 40px 95px 40px; }
     #pdf-header { position: fixed; top: -162px; left: 0px; right: 0px; height: 152px; }
@@ -361,8 +383,16 @@ $FooterNotesHtml = costing_quote_footer_notes_html(
         <?php } ?>
 
         <!-- Hotel pricing (dynamic columns — 4.2) -->
+        <?php foreach ($PricingTables as $pricing_table) {
+            $HotelColumns = $pricing_table['columns'];
+            $HotelColCount = count($HotelColumns);
+            $HotelTitleLabel = $pricing_table['title_label'];
+            $ShowSingleSupp = $pricing_table['show_single'];
+            $HotelRows = $pricing_table['rows'];
+            $HotelNote = $pricing_table['note'];
+        ?>
         <div class="section-title">
-            Pricing per person<?php if ($PricingBasis !== '') { ?> <span class="quote-content">(Quoted based on <span class="red"><?php echo html_escape($PricingBasis); ?></span>)</span><?php } ?>
+            <?php echo html_escape($pricing_table['title']); ?><?php if ($pricing_table['primary'] && $PricingBasis !== '') { ?> <span class="quote-content">(Quoted based on <span class="red"><?php echo html_escape($PricingBasis); ?></span>)</span><?php } ?>
         </div>
         <?php $hotel_colspan = 1 + $HotelColCount + ($ShowSingleSupp ? 1 : 0); ?>
         <table class="data hotel-pricing">
@@ -377,7 +407,7 @@ $FooterNotesHtml = costing_quote_footer_notes_html(
             </thead>
             <tbody>
                 <?php if (empty($HotelRows)) { ?>
-                    <tr><td colspan="<?php echo $hotel_colspan; ?>" class="text-center">Hotel pricing to be confirmed.</td></tr>
+                    <tr><td colspan="<?php echo $hotel_colspan; ?>" class="text-center"><?php echo $pricing_table['primary'] ? 'Hotel pricing to be confirmed.' : 'Pricing to be confirmed.'; ?></td></tr>
                 <?php } else { foreach ($HotelRows as $h) { ?>
                     <tr>
                         <td><?php
@@ -396,6 +426,8 @@ $FooterNotesHtml = costing_quote_footer_notes_html(
                 <?php } ?>
             </tbody>
         </table>
+
+        <?php } ?>
 
         <?php if ($PackageDescription !== '') { ?>
             <div class="pricing-description"><?php echo nl2br(html_escape($PackageDescription)); ?></div>

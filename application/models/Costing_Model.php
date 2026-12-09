@@ -684,6 +684,7 @@ class Costing_Model extends CI_Model
                 // 18 Sep 2026: flight mode (4.3) + hotel pricing columns (4.2).
                 'quote_flight_mode'      => isset($package['quote_flight_mode']) ? $package['quote_flight_mode'] : '',
                 'quote_hotel_columns'    => isset($package['quote_hotel_columns']) ? $package['quote_hotel_columns'] : '',
+                'quote_extra_tables'     => isset($package['quote_extra_tables']) ? $package['quote_extra_tables'] : null,
                 // 20 Oct 2026: per-column % for auto-filling the 2nd+ price columns.
                 'quote_hotel_pcts'       => isset($package['quote_hotel_pcts']) ? $package['quote_hotel_pcts'] : '',
                 // 5 Oct 2026: first-column title (Hotel / Room Type) + Single Supp on/off.
@@ -2161,6 +2162,9 @@ class Costing_Model extends CI_Model
             costing_quote_prepare_level($level_fields),
             costing_quote_prepare_extra_level($level_fields)
         );
+        $update['quote_extra_tables'] = json_encode(costing_quote_extra_tables_normalize(
+            isset($level_fields['quote_extra_tables']) ? $level_fields['quote_extra_tables'] : null
+        ));
         $this->db->where('id', $package_id)->update('costing_packages', $update);
 
         $this->db->trans_complete();
@@ -2210,7 +2214,7 @@ class Costing_Model extends CI_Model
         }
 
         $booking = $this->db
-            ->select('cb.*, cp.name AS package_name, cp.status AS package_status, cp.tour_code, cp.customer_name, cp.description AS package_description, cp.sales_admin_id, cp.sales_admin_mobile AS package_sales_mobile, cp.validity_date, sales_admin.Name AS sales_admin_name, sales_admin.Mobile AS sales_admin_mobile, sales_cc.CountryCode AS sales_admin_country_code, cp.duration_days, cp.duration_nights, cp.itinerary_notes, cp.itinerary_includes, cp.itinerary_excludes, cp.itinerary_important_notes, cp.itinerary_terms_and_conditions, cp.itinerary_tour_intro, cp.quote_pricing_basis, cp.quote_travel_date_note, cp.quote_hotel_note, cp.quote_flight_title, cp.quote_flight_price, cp.quote_flight_fare_note, cp.quote_flight_expiry, cp.quote_footer_notes, cp.quote_flight_mode, cp.quote_hotel_columns, cp.quote_hotel_title_label, cp.quote_show_single_supp')
+            ->select('cb.*, cp.name AS package_name, cp.status AS package_status, cp.tour_code, cp.customer_name, cp.description AS package_description, cp.sales_admin_id, cp.sales_admin_mobile AS package_sales_mobile, cp.validity_date, sales_admin.Name AS sales_admin_name, sales_admin.Mobile AS sales_admin_mobile, sales_cc.CountryCode AS sales_admin_country_code, cp.duration_days, cp.duration_nights, cp.itinerary_notes, cp.itinerary_includes, cp.itinerary_excludes, cp.itinerary_important_notes, cp.itinerary_terms_and_conditions, cp.itinerary_tour_intro, cp.quote_pricing_basis, cp.quote_travel_date_note, cp.quote_hotel_note, cp.quote_flight_title, cp.quote_flight_price, cp.quote_flight_fare_note, cp.quote_flight_expiry, cp.quote_footer_notes, cp.quote_flight_mode, cp.quote_hotel_columns, cp.quote_extra_tables, cp.quote_hotel_title_label, cp.quote_show_single_supp')
             ->from('costing_bookings cb')
             ->join('costing_packages cp', 'cp.id = cb.package_id')
             ->join('admin sales_admin', 'sales_admin.AdminID = cp.sales_admin_id', 'left')
@@ -2322,6 +2326,7 @@ class Costing_Model extends CI_Model
                 'quote_footer_notes'     => array_key_exists('quote_footer_notes', $booking) ? $booking['quote_footer_notes'] : null,
                 'quote_flight_mode'      => isset($booking['quote_flight_mode']) ? $booking['quote_flight_mode'] : '',
                 'quote_hotel_columns'    => isset($booking['quote_hotel_columns']) ? $booking['quote_hotel_columns'] : '',
+                'quote_extra_tables'     => isset($booking['quote_extra_tables']) ? $booking['quote_extra_tables'] : null,
                 'quote_hotel_title_label' => isset($booking['quote_hotel_title_label']) ? $booking['quote_hotel_title_label'] : '',
                 'quote_show_single_supp'  => isset($booking['quote_show_single_supp']) ? $booking['quote_show_single_supp'] : '',
             ),

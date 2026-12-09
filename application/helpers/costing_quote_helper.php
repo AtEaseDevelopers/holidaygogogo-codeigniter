@@ -550,3 +550,45 @@ if (!function_exists('costing_quote_footer_notes_html')) {
         return costing_itinerary_html_is_blank($stored) ? '' : (string) $stored;
     }
 }
+
+
+if (!function_exists('costing_quote_extra_tables_normalize')) {
+    /** Additional independent pricing tables, stored as package-level JSON. */
+    function costing_quote_extra_tables_normalize($value)
+    {
+        if (is_string($value)) { $value = json_decode($value, true); }
+        if (!is_array($value)) { return array(); }
+        $tables = array();
+        foreach ($value as $table) {
+            if (!is_array($table)) { continue; }
+            $columns = costing_quote_hotel_columns_normalize(isset($table['columns']) ? $table['columns'] : null);
+            $rows = array();
+            foreach ((array) (isset($table['hotels']) ? $table['hotels'] : array()) as $row) {
+                if (!is_array($row)) { continue; }
+                $prepared = costing_quote_hotel_prepare_row($row, count($columns));
+                if ($prepared['is_empty']) { continue; }
+                $rows[] = array(
+                    'hotel_name' => $prepared['hotel_name'],
+                    'prices' => costing_quote_hotel_prices_normalize($prepared['prices_json'], count($columns)),
+                    'single_supp_price' => $prepared['single_supp_price'],
+                );
+            }
+            $title = isset($table['title']) && is_scalar($table['title']) ? trim((string) $table['title']) : '';
+            $note = isset($table['note']) && is_scalar($table['note']) ? trim((string) $table['note']) : '';
+            if (costing_itinerary_html_is_blank($note)) { $note = ''; }
+            if (!$rows && $title === '' && $note === '') { continue; }
+            $show_single = isset($table['showSingleSupp']) && is_scalar($table['showSingleSupp']) ? $table['showSingleSupp'] : 0;
+            if (is_bool($show_single)) { $show_single = (int) $show_single; }
+            $tables[] = array(
+                'title' => function_exists('mb_substr') ? mb_substr($title, 0, 120) : substr($title, 0, 120),
+                'titleLabel' => costing_quote_normalize_hotel_title_label(isset($table['titleLabel']) ? $table['titleLabel'] : 'Item'),
+                'columns' => $columns,
+                'columnPcts' => costing_quote_hotel_pcts_normalize(isset($table['columnPcts']) ? $table['columnPcts'] : null, count($columns)),
+                'showSingleSupp' => costing_quote_single_supp_enabled($show_single),
+                'hotels' => $rows,
+                'note' => $note,
+            );
+        }
+        return $tables;
+    }
+}

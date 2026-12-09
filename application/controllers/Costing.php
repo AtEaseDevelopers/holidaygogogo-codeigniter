@@ -672,6 +672,7 @@ class Costing extends MY_Controller
             // 5 Oct 2026: first-column title (Hotel / Room Type) + Single Supp on/off.
             'quote_hotel_title_label' => $this->input->post('quote_hotel_title_label'),
             'quote_show_single_supp'  => $this->input->post('quote_show_single_supp'),
+            'quote_extra_tables'      => $this->input->post('quote_extra_tables'),
         );
 
         if ($package_id > 0 && $this->Costing_Model->Save_Quote_Details(

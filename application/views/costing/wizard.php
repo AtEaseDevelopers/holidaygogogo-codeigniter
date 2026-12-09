@@ -767,6 +767,7 @@ $no_multiply_category_codes = $CI->Costing_Category_Model->Read_No_Multiply_Code
                         <small class="text-muted">Red note shown beside the travel date.</small>
                     </div>
                 </div>
+                <div id="cw-primary-hotel-editor">
                 <div class="row">
                     <div class="col-md-6 mb-4">
                         <label class="font-weight-bold mb-1">First column title</label>
@@ -794,12 +795,17 @@ $no_multiply_category_codes = $CI->Costing_Category_Model->Read_No_Multiply_Code
                     <table class="table table-sm cw-logi-table" id="cw-hotel-table"><thead></thead><tbody></tbody></table>
                 </div>
                 <button type="button" class="btn btn-light-primary font-weight-bold" id="cw-hotel-add"><i class="la la-plus"></i>Add Hotel</button>
+                </div>
                 <div class="mt-4">
                     <label class="font-weight-bold mb-1">Hotel note</label>
                     <textarea class="form-control cw-itin-editor" name="quote_hotel_note"><?php echo html_escape($q_val('quote_hotel_note')); ?></textarea>
                     <small class="text-muted">e.g. The hotel is based on the lowest room type &amp; subject to change upon availability.</small>
                 </div>
             </div>
+
+            <div id="cw-extra-pricing-tables"></div>
+            <input type="hidden" name="quote_extra_tables" id="cw-extra-tables-value" value="[]">
+            <button type="button" class="btn btn-light-primary font-weight-bold mb-5" id="cw-add-pricing-table"><i class="la la-plus"></i>Add Pricing Table</button>
 
             <!-- Flight -->
             <div class="cw-panel">
@@ -836,6 +842,7 @@ $no_multiply_category_codes = $CI->Costing_Category_Model->Read_No_Multiply_Code
 
             <!-- Bootstrap state for the JS renderer -->
             <script type="application/json" id="cw-logi-state"><?php echo json_encode(array(
+                'extraTables'  => costing_quote_extra_tables_normalize($q_val('quote_extra_tables')),
                 'columns'      => $hotel_columns,
                 'columnPcts'   => array_map(function ($p) { return $p === null ? '' : (string) $p; }, $hotel_pcts),
                 'hotels'       => $hotel_state,
@@ -845,7 +852,7 @@ $no_multiply_category_codes = $CI->Costing_Category_Model->Read_No_Multiply_Code
                 'comboPricing' => $combination_pricing,
                 'airlines'     => costing_quote_airlines(),
                 'titlePresets' => costing_quote_hotel_title_presets(),
-            )); ?></script>
+            ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?></script>
         </form>
 
         <?php } else { ?>
@@ -2055,7 +2062,7 @@ jQuery(function () {
 </script>
 <?php } elseif ($active_step === 'logistics') { ?>
 <script>
-// Hotel note + Footer notes use the SAME rich-text editor as the itinerary
+// Hotel, table and footer notes use the SAME rich-text editor as the itinerary
 // remark fields (class cw-itin-editor, TinyMCE). Init them and flush each editor
 // back to its textarea before the logistics form posts.
 jQuery(function () {
@@ -2074,9 +2081,11 @@ jQuery(function () {
         invalid_styles: { '*': 'position top left right bottom z-index' },
         content_style: 'body{font-size:13px} img{max-width:100%;height:auto}'
     };
-    form.querySelectorAll('.cw-itin-editor').forEach(function (el) {
+    function initLogisticsEditor(el) {
         tinymce.init(Object.assign({}, editorConfig, { target: el }));
-    });
+    }
+    form.querySelectorAll('.cw-itin-editor').forEach(initLogisticsEditor);
+    form.addEventListener('cw-init-logistics-editor', function (event) { initLogisticsEditor(event.detail); });
     form.addEventListener('submit', function () { tinymce.triggerSave(); });
 });
 
@@ -2105,150 +2114,220 @@ jQuery(function () {
     function blankRow() { return { travel_date: '', sector: '', flight_no: '', timing: '', duration: '' }; }
     function blankOption() { return { title: '', airline: '', price: '', fare_includes: '', fare_expiry: '', rows: [blankRow()] }; }
 
-    /* ---------------- HOTELS ---------------- */
-    var hotelTable = document.getElementById('cw-hotel-table');
-    var hotelThead = hotelTable.querySelector('thead');
-    var hotelTbody = hotelTable.querySelector('tbody');
+    function initHotelEditor(root, S, extra, editorId) {
+        S.columns = S.columns && S.columns.length ? S.columns : ['Adult', 'Child'];
+        S.columnPcts = S.columnPcts || [];
+        S.hotels = S.hotels || [];
+        S.comboPricing = S.comboPricing || [];
+        S.titlePresets = S.titlePresets || [];
+        function blankEditorHotel() { return { hotel_name: '', prices: S.columns.map(function () { return ''; }), single_supp_price: '' }; }
+        if (!S.hotels.length) { S.hotels = [blankEditorHotel()]; }
+        /* ---------------- HOTELS ---------------- */
+        var hotelTable = root.querySelector('[data-control=\"cw-hotel-table\"]');
+        var hotelThead = hotelTable.querySelector('thead');
+        var hotelTbody = hotelTable.querySelector('tbody');
 
-    // Datalist of pricing-column title presets (shared by every column header).
-    var titleListId = 'cw-hotel-title-presets';
-    (function () {
-        var dl = document.createElement('datalist'); dl.id = titleListId;
-        dl.innerHTML = S.titlePresets.map(function (t) { return '<option value="' + esc(t) + '">'; }).join('');
-        hotelTable.parentNode.appendChild(dl);
-    })();
+        // Datalist of pricing-column title presets (shared by every column header).
+        var titleListId = 'cw-hotel-title-presets-' + editorId;
+        (function () {
+            var dl = document.createElement('datalist'); dl.id = titleListId;
+            dl.innerHTML = S.titlePresets.map(function (t) { return '<option value="' + esc(t) + '">'; }).join('');
+            hotelTable.parentNode.appendChild(dl);
+        })();
 
-    function readHotels() {
-        S.columns = Array.prototype.map.call(hotelThead.querySelectorAll('.cw-hcol-label'), function (el) { return el.value; });
-        if (!S.columns.length) { S.columns = ['Twin / Triple']; }
-        // Per-column % (aligned to columns; col 0 has no % input → stays '').
-        S.columnPcts = S.columns.map(function () { return ''; });
-        Array.prototype.forEach.call(hotelThead.querySelectorAll('.cw-hcol-pct'), function (el) {
-            var c = +el.getAttribute('data-c'); if (c >= 0) { S.columnPcts[c] = el.value; }
-        });
-        S.hotels = Array.prototype.map.call(hotelTbody.querySelectorAll('.cw-hotel-row'), function (tr) {
-            return {
-                hotel_name: tr.querySelector('.cw-hotel-name').value,
-                prices: Array.prototype.map.call(tr.querySelectorAll('.cw-hotel-price'), function (el) { return el.value; }),
-                single_supp_price: tr.querySelector('.cw-hotel-single').value
-            };
-        });
-    }
-
-    var titleLabelSel = document.getElementById('cw-hotel-title-label');
-    var singleToggle = document.getElementById('cw-hotel-single-toggle');
-
-    function renderHotels() {
-        var firstLabel = titleLabelSel ? (titleLabelSel.value.trim() || 'Hotel') : 'Hotel';
-        var singleStyle = S.showSingleSupp ? '' : 'display:none;';
-        var ths = '<tr><th>' + esc(firstLabel) + '</th>';
-        S.columns.forEach(function (label, c) {
-            var removeBtn = (S.columns.length > 1) ? '<button type="button" class="btn btn-icon btn-sm btn-light-danger cw-hcol-remove" data-c="' + c + '" data-toggle="tooltip" title="Remove column"><i class="la la-times"></i></button>' : '';
-            var pctVal = (S.columnPcts && S.columnPcts[c] != null) ? S.columnPcts[c] : '';
-            var colExtra = (c > 0)
-                ? '<div class="d-flex align-items-center mt-1" style="gap:4px;"><input type="text" inputmode="decimal" class="form-control form-control-sm cw-hcol-pct" style="flex:1;" name="quote_hotel_pcts[' + c + ']" data-c="' + c + '" value="' + esc(pctVal) + '" placeholder="% of col 1" title="Auto-fill this column as a % of the first column">' + removeBtn + '</div>'
-                : (removeBtn ? '<div class="mt-1">' + removeBtn + '</div>' : '');
-            ths += '<th style="width:160px;"><input type="text" class="form-control form-control-sm cw-hcol-label" name="quote_hotel_columns[]" list="' + titleListId + '" value="' + esc(label) + '" placeholder="Column title">' +
-                colExtra +
-                '</th>';
-        });
-        ths += '<th class="text-right cw-single-col" style="width:150px;' + singleStyle + '">Single Supp (RM)</th><th style="width:44px;"></th></tr>';
-        hotelThead.innerHTML = ths;
-
-        hotelTbody.innerHTML = S.hotels.map(function (h, i) {
-            var priceCells = S.columns.map(function (label, c) {
-                var v = (h.prices && h.prices[c] != null) ? h.prices[c] : '';
-                return '<td><input type="text" class="form-control text-right cw-hotel-price" name="hotels[' + i + '][prices][' + c + ']" value="' + esc(v) + '" placeholder="0.00"></td>';
-            }).join('');
-            return '<tr class="cw-hotel-row">' +
-                '<td><textarea rows="2" class="form-control cw-hotel-name" name="hotels[' + i + '][hotel_name]" placeholder="One hotel per line, e.g.\n4* Hotel A\n4* Hotel B">' + esc(h.hotel_name || '') + '</textarea></td>' +
-                priceCells +
-                '<td class="cw-single-col" style="' + singleStyle + '"><input type="text" class="form-control text-right cw-hotel-single" name="hotels[' + i + '][single_supp_price]" value="' + esc(h.single_supp_price || '') + '" placeholder="0.00"></td>' +
-                '<td class="text-center"><button type="button" class="btn btn-icon btn-light-danger btn-sm cw-hotel-remove" data-i="' + i + '" data-toggle="tooltip" title="Remove hotel"><i class="la la-trash"></i></button></td>' +
-                '</tr>';
-        }).join('');
-        retip(hotelTable);
-    }
-
-    hotelTable.addEventListener('click', function (e) {
-        var rmCol = e.target.closest('.cw-hcol-remove');
-        if (rmCol) { readHotels(); var c = +rmCol.getAttribute('data-c'); if (S.columns.length > 1) { S.columns.splice(c, 1); S.columnPcts.splice(c, 1); S.hotels.forEach(function (h) { h.prices.splice(c, 1); }); renderHotels(); } return; }
-        var rmRow = e.target.closest('.cw-hotel-remove');
-        if (rmRow) { readHotels(); S.hotels.splice(+rmRow.getAttribute('data-i'), 1); if (!S.hotels.length) { S.hotels = [blankHotel()]; } renderHotels(); return; }
-    });
-    document.getElementById('cw-hotel-add').addEventListener('click', function () { readHotels(); S.hotels.push(blankHotel()); renderHotels(); });
-    if (titleLabelSel) { titleLabelSel.addEventListener('input', function () { readHotels(); renderHotels(); }); }
-    if (singleToggle) { singleToggle.addEventListener('change', function () { readHotels(); S.showSingleSupp = singleToggle.checked; renderHotels(); }); }
-    document.getElementById('cw-hotel-addcol').addEventListener('click', function () { readHotels(); S.columns.push(''); S.columnPcts.push(''); S.hotels.forEach(function (h) { h.prices.push(''); }); renderHotels(); });
-
-    // Column % auto-fill: for the 2nd+ columns, typing a percentage fills every hotel
-    // row's cell in that column as first-column price × %. Cells stay editable after.
-    function applyColumnPct(c, pctRaw, startRow) {
-        var pct = parseFloat(String(pctRaw).replace(/[^0-9.\-]/g, ''));
-        if (!isFinite(pct)) { return; } // blank / invalid: leave cells untouched
-        Array.prototype.forEach.call(hotelTbody.querySelectorAll('.cw-hotel-row'), function (tr, i) {
-            if (i < (startRow || 0)) { return; }
-            var cells = tr.querySelectorAll('.cw-hotel-price');
-            if (!cells[c] || !cells[0]) { return; }
-            var base = parseFloat(String(cells[0].value).replace(/[^0-9.\-]/g, ''));
-            if (!isFinite(base)) { return; } // no first-column price yet → skip row
-            cells[c].value = (Math.round(base * pct) / 100).toFixed(2); // base*pct/100, 2dp
-        });
-    }
-    function reapplyAllPct(startRow) {
-        Array.prototype.forEach.call(hotelThead.querySelectorAll('.cw-hcol-pct'), function (el) {
-            if (String(el.value).trim() !== '') { applyColumnPct(+el.getAttribute('data-c'), el.value, startRow); }
-        });
-    }
-    hotelTable.addEventListener('input', function (e) {
-        var pctEl = e.target.closest('.cw-hcol-pct');
-        if (pctEl) { applyColumnPct(+pctEl.getAttribute('data-c'), pctEl.value); return; }
-        // If a first-column price is edited, re-apply any column percentages to keep rows in sync.
-        var priceEl = e.target.closest('.cw-hotel-price');
-        if (priceEl) {
-            var row = priceEl.closest('.cw-hotel-row');
-            var cells = row ? row.querySelectorAll('.cw-hotel-price') : [];
-            if (cells[0] === priceEl) { reapplyAllPct(); } // only when the FIRST column changed
-        }
-    });
-
-    // 4.1 — pull hotel names + first-column selling rate from the Costing combinations.
-    function pullCosting(append) {
-        if (!S.comboPricing.length) {
-            if (typeof Swal !== 'undefined') { Swal.fire({ icon: 'info', title: 'No combinations', text: 'Add combinations with a selling price in the Cost Template first.' }); }
-            else { alert('Add combinations in the Cost Template first.'); }
-            return;
-        }
-        var doPull = function () {
-            readHotels();
-            var added = S.comboPricing.map(function (combo) {
-                var prices = S.columns.map(function () { return ''; });
-                prices[0] = (combo.price_per_pax != null && combo.price_per_pax !== '') ? String(combo.price_per_pax) : '';
-                return { hotel_name: combo.name || '', prices: prices, single_supp_price: '' };
+        function readHotels() {
+            S.columns = Array.prototype.map.call(hotelThead.querySelectorAll('.cw-hcol-label'), function (el) { return el.value; });
+            if (!S.columns.length) { S.columns = ['Twin / Triple']; }
+            // Per-column % (aligned to columns; col 0 has no % input → stays '').
+            S.columnPcts = S.columns.map(function () { return ''; });
+            Array.prototype.forEach.call(hotelThead.querySelectorAll('.cw-hcol-pct'), function (el) {
+                var c = +el.getAttribute('data-c'); if (c >= 0) { S.columnPcts[c] = el.value; }
             });
-            // Drop only empty placeholder rows when appending. Keep all entered
-            // hotel names, prices and supplements exactly as they were entered.
-            if (append) {
-                S.hotels = S.hotels.filter(function (h) {
-                    return [h.hotel_name, h.single_supp_price].concat(h.prices).some(function (v) {
-                        return v != null && String(v).trim() !== '';
-                    });
-                });
+            S.hotels = Array.prototype.map.call(hotelTbody.querySelectorAll('.cw-hotel-row'), function (tr) {
+                return {
+                    hotel_name: tr.querySelector('.cw-hotel-name').value,
+                    prices: Array.prototype.map.call(tr.querySelectorAll('.cw-hotel-price'), function (el) { return el.value; }),
+                    single_supp_price: tr.querySelector('.cw-hotel-single').value
+                };
+            });
+        }
+
+        var titleLabelSel = root.querySelector('[data-control=\"cw-hotel-title-label\"]');
+        var singleToggle = root.querySelector('[data-control=\"cw-hotel-single-toggle\"]');
+
+        function renderHotels() {
+            var firstLabel = titleLabelSel ? (titleLabelSel.value.trim() || 'Hotel') : 'Hotel';
+            var singleStyle = S.showSingleSupp ? '' : 'display:none;';
+            var ths = '<tr><th>' + esc(firstLabel) + '</th>';
+            S.columns.forEach(function (label, c) {
+                var removeBtn = (S.columns.length > 1) ? '<button type="button" class="btn btn-icon btn-sm btn-light-danger cw-hcol-remove" data-c="' + c + '" data-toggle="tooltip" title="Remove column"><i class="la la-times"></i></button>' : '';
+                var pctVal = (S.columnPcts && S.columnPcts[c] != null) ? S.columnPcts[c] : '';
+                var colExtra = (c > 0)
+                    ? '<div class="d-flex align-items-center mt-1" style="gap:4px;"><input type="text" inputmode="decimal" class="form-control form-control-sm cw-hcol-pct" style="flex:1;" name="quote_hotel_pcts[' + c + ']" data-c="' + c + '" value="' + esc(pctVal) + '" placeholder="% of col 1" title="Auto-fill this column as a % of the first column">' + removeBtn + '</div>'
+                    : (removeBtn ? '<div class="mt-1">' + removeBtn + '</div>' : '');
+                ths += '<th style="width:160px;"><input type="text" class="form-control form-control-sm cw-hcol-label" name="quote_hotel_columns[]" list="' + titleListId + '" value="' + esc(label) + '" placeholder="Column title">' +
+                    colExtra +
+                    '</th>';
+            });
+            ths += '<th class="text-right cw-single-col" style="width:150px;' + singleStyle + '">Single Supp (RM)</th><th style="width:44px;"></th></tr>';
+            hotelThead.innerHTML = ths;
+
+            hotelTbody.innerHTML = S.hotels.map(function (h, i) {
+                var priceCells = S.columns.map(function (label, c) {
+                    var v = (h.prices && h.prices[c] != null) ? h.prices[c] : '';
+                    return '<td><input type="text" class="form-control text-right cw-hotel-price" name="hotels[' + i + '][prices][' + c + ']" value="' + esc(v) + '" placeholder="0.00"></td>';
+                }).join('');
+                return '<tr class="cw-hotel-row">' +
+                    '<td><textarea rows="2" class="form-control cw-hotel-name" name="hotels[' + i + '][hotel_name]" placeholder="One hotel per line, e.g.\n4* Hotel A\n4* Hotel B">' + esc(h.hotel_name || '') + '</textarea></td>' +
+                    priceCells +
+                    '<td class="cw-single-col" style="' + singleStyle + '"><input type="text" class="form-control text-right cw-hotel-single" name="hotels[' + i + '][single_supp_price]" value="' + esc(h.single_supp_price == null ? '' : h.single_supp_price) + '" placeholder="0.00"></td>' +
+                    '<td class="text-center"><button type="button" class="btn btn-icon btn-light-danger btn-sm cw-hotel-remove" data-i="' + i + '" data-toggle="tooltip" title="Remove hotel"><i class="la la-trash"></i></button></td>' +
+                    '</tr>';
+            }).join('');
+            if (extra) { Array.prototype.forEach.call(root.querySelectorAll('[name]'), function (el) { el.removeAttribute('name'); }); }
+            retip(hotelTable);
+        }
+
+        hotelTable.addEventListener('click', function (e) {
+            var rmCol = e.target.closest('.cw-hcol-remove');
+            if (rmCol) { readHotels(); var c = +rmCol.getAttribute('data-c'); if (S.columns.length > 1) { S.columns.splice(c, 1); S.columnPcts.splice(c, 1); S.hotels.forEach(function (h) { h.prices.splice(c, 1); }); renderHotels(); } return; }
+            var rmRow = e.target.closest('.cw-hotel-remove');
+            if (rmRow) { readHotels(); S.hotels.splice(+rmRow.getAttribute('data-i'), 1); if (!S.hotels.length) { S.hotels = [blankEditorHotel()]; } renderHotels(); return; }
+        });
+        root.querySelector('[data-control=\"cw-hotel-add\"]').addEventListener('click', function () { readHotels(); S.hotels.push(blankEditorHotel()); renderHotels(); });
+        if (titleLabelSel) { titleLabelSel.addEventListener('input', function () { readHotels(); renderHotels(); }); }
+        if (singleToggle) { singleToggle.addEventListener('change', function () { readHotels(); S.showSingleSupp = singleToggle.checked; renderHotels(); }); }
+        root.querySelector('[data-control=\"cw-hotel-addcol\"]').addEventListener('click', function () { readHotels(); S.columns.push(''); S.columnPcts.push(''); S.hotels.forEach(function (h) { h.prices.push(''); }); renderHotels(); });
+
+        // Column % auto-fill: for the 2nd+ columns, typing a percentage fills every hotel
+        // row's cell in that column as first-column price × %. Cells stay editable after.
+        function applyColumnPct(c, pctRaw, startRow) {
+            var pct = parseFloat(String(pctRaw).replace(/[^0-9.\-]/g, ''));
+            if (!isFinite(pct)) { return; } // blank / invalid: leave cells untouched
+            Array.prototype.forEach.call(hotelTbody.querySelectorAll('.cw-hotel-row'), function (tr, i) {
+                if (i < (startRow || 0)) { return; }
+                var cells = tr.querySelectorAll('.cw-hotel-price');
+                if (!cells[c] || !cells[0]) { return; }
+                var base = parseFloat(String(cells[0].value).replace(/[^0-9.\-]/g, ''));
+                if (!isFinite(base)) { return; } // no first-column price yet → skip row
+                cells[c].value = (Math.round(base * pct) / 100).toFixed(2); // base*pct/100, 2dp
+            });
+        }
+        function reapplyAllPct(startRow) {
+            Array.prototype.forEach.call(hotelThead.querySelectorAll('.cw-hcol-pct'), function (el) {
+                if (String(el.value).trim() !== '') { applyColumnPct(+el.getAttribute('data-c'), el.value, startRow); }
+            });
+        }
+        hotelTable.addEventListener('input', function (e) {
+            var pctEl = e.target.closest('.cw-hcol-pct');
+            if (pctEl) { applyColumnPct(+pctEl.getAttribute('data-c'), pctEl.value); return; }
+            // If a first-column price is edited, re-apply any column percentages to keep rows in sync.
+            var priceEl = e.target.closest('.cw-hotel-price');
+            if (priceEl) {
+                var row = priceEl.closest('.cw-hotel-row');
+                var cells = row ? row.querySelectorAll('.cw-hotel-price') : [];
+                if (cells[0] === priceEl) { reapplyAllPct(); } // only when the FIRST column changed
             }
-            var startRow = append ? S.hotels.length : 0;
-            S.hotels = append ? S.hotels.concat(added) : added;
-            if (!S.hotels.length) { S.hotels = [blankHotel()]; }
-            renderHotels();
-            reapplyAllPct(startRow); // Apply percentages only to the imported rows.
+        });
+
+        // 4.1 — pull hotel names + first-column selling rate from the Costing combinations.
+        function pullCosting(append) {
+            if (!S.comboPricing.length) {
+                if (typeof Swal !== 'undefined') { Swal.fire({ icon: 'info', title: 'No combinations', text: 'Add combinations with a selling price in the Cost Template first.' }); }
+                else { alert('Add combinations in the Cost Template first.'); }
+                return;
+            }
+            var doPull = function () {
+                readHotels();
+                var added = S.comboPricing.map(function (combo) {
+                    var prices = S.columns.map(function () { return ''; });
+                    prices[0] = (combo.price_per_pax != null && combo.price_per_pax !== '') ? String(combo.price_per_pax) : '';
+                    return { hotel_name: combo.name || '', prices: prices, single_supp_price: '' };
+                });
+                // Drop only empty placeholder rows when appending. Keep all entered
+                // hotel names, prices and supplements exactly as they were entered.
+                if (append) {
+                    S.hotels = S.hotels.filter(function (h) {
+                        return [h.hotel_name, h.single_supp_price].concat(h.prices).some(function (v) {
+                            return v != null && String(v).trim() !== '';
+                        });
+                    });
+                }
+                var startRow = append ? S.hotels.length : 0;
+                S.hotels = append ? S.hotels.concat(added) : added;
+                if (!S.hotels.length) { S.hotels = [blankEditorHotel()]; }
+                renderHotels();
+                reapplyAllPct(startRow); // Apply percentages only to the imported rows.
+            };
+            if (append) { doPull(); return; }
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({ icon: 'question', title: 'Pull from Costing?', text: 'This replaces the hotel rows with your ' + S.comboPricing.length + ' combination(s) and their selling price per pax.', showCancelButton: true, confirmButtonText: 'Pull' })
+                    .then(function (r) { if (r.value) { doPull(); } });
+            } else if (confirm('Replace hotel rows with the costing combinations?')) { doPull(); }
+        }
+        root.querySelector('[data-control=\"cw-hotel-append\"]').addEventListener('click', function () { pullCosting(true); });
+        root.querySelector('[data-control=\"cw-hotel-pull\"]').addEventListener('click', function () { pullCosting(false); });
+
+        titleLabelSel.value = S.titleLabel || titleLabelSel.value;
+        singleToggle.checked = !!S.showSingleSupp;
+        renderHotels();
+        return function () {
+            readHotels();
+            S.titleLabel = titleLabelSel.value;
+            S.showSingleSupp = singleToggle.checked;
+            if (extra) {
+                S.title = root.querySelector('.cw-pricing-title').value;
+                var note = root.querySelector('.cw-pricing-note');
+                var editor = window.tinymce ? tinymce.get(note.id) : null;
+                S.note = editor ? editor.getContent() : note.value;
+            }
+            return S;
         };
-        if (append) { doPull(); return; }
-        if (typeof Swal !== 'undefined') {
-            Swal.fire({ icon: 'question', title: 'Pull from Costing?', text: 'This replaces the hotel rows with your ' + S.comboPricing.length + ' combination(s) and their selling price per pax.', showCancelButton: true, confirmButtonText: 'Pull' })
-                .then(function (r) { if (r.value) { doPull(); } });
-        } else if (confirm('Replace hotel rows with the costing combinations?')) { doPull(); }
     }
-    document.getElementById('cw-hotel-append').addEventListener('click', function () { pullCosting(true); });
-    document.getElementById('cw-hotel-pull').addEventListener('click', function () { pullCosting(false); });
+
+    var primaryEditor = document.getElementById('cw-primary-hotel-editor');
+    Array.prototype.forEach.call(primaryEditor.querySelectorAll('[id]'), function (el) {
+        el.setAttribute('data-control', el.id);
+        el.removeAttribute('id');
+    });
+    var editorTemplate = primaryEditor.innerHTML;
+    initHotelEditor(primaryEditor, S, false, 'primary');
+    var extraEditors = [];
+    var nextEditorId = 0;
+    function addPricingTable(table) {
+        var root = document.createElement('div');
+        root.className = 'cw-panel';
+        root.innerHTML = '<div class="d-flex justify-content-between align-items-center mb-3"><div class="cw-panel-title mb-0">Additional Pricing Table</div><button type="button" class="btn btn-sm btn-light-danger cw-remove-table">Remove Table</button></div>' +
+            '<label class="font-weight-bold">Table title</label><input type="text" maxlength="120" class="form-control mb-4 cw-pricing-title" placeholder="e.g. Airport Transfer">' + editorTemplate +
+            '<div class="mt-4"><label class="font-weight-bold mb-1 d-block">Table note</label><textarea class="form-control cw-pricing-note cw-itin-editor" rows="2"></textarea></div>';
+        document.getElementById('cw-extra-pricing-tables').appendChild(root);
+        root.querySelector('.cw-pricing-title').value = table.title || '';
+        var note = root.querySelector('.cw-pricing-note');
+        note.id = 'cw-pricing-note-' + nextEditorId;
+        note.value = table.note || '';
+        root.closest('form').dispatchEvent(new CustomEvent('cw-init-logistics-editor', { detail: note }));
+        root.querySelector('[data-control="cw-hotel-add"]').innerHTML = '<i class="la la-plus"></i>Add Item';
+        var state = Object.assign({ columns: ['Adult', 'Child'], titleLabel: 'Item', showSingleSupp: false }, table);
+        state.comboPricing = S.comboPricing;
+        state.titlePresets = S.titlePresets;
+        var entry = { root: root, read: initHotelEditor(root, state, true, nextEditorId++) };
+        extraEditors.push(entry);
+        root.querySelector('.cw-remove-table').addEventListener('click', function () {
+            var editor = window.tinymce ? tinymce.get(note.id) : null;
+            if (editor) { editor.remove(); }
+            root.remove();
+            extraEditors = extraEditors.filter(function (item) { return item !== entry; });
+        });
+    }
+    (S.extraTables || []).forEach(addPricingTable);
+    document.getElementById('cw-add-pricing-table').addEventListener('click', function () { addPricingTable({}); });
+    primaryEditor.closest('form').addEventListener('submit', function () {
+        document.getElementById('cw-extra-tables-value').value = JSON.stringify(extraEditors.map(function (entry) {
+            var table = entry.read();
+            return { title: table.title, titleLabel: table.titleLabel, columns: table.columns, columnPcts: table.columnPcts,
+                showSingleSupp: table.showSingleSupp, hotels: table.hotels, note: table.note };
+        }));
+    });
 
     /* ---------------- FLIGHTS ---------------- */
     var modeSel = document.getElementById('cw-flight-mode');
@@ -2332,7 +2411,6 @@ jQuery(function () {
 
     function retip(scope) { if (window.jQuery && jQuery.fn.tooltip) { jQuery(scope).find('[data-toggle="tooltip"]').tooltip(); } }
 
-    renderHotels();
     renderOptions();
     retip(document);
 });
