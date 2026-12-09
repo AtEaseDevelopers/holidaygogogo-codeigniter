@@ -2061,6 +2061,19 @@ div.kt-datatable__pager-container {
 		width: auto !important;
 		margin: 1.75rem auto !important;
 	}
+	#ghl_lead_create_modal .ml-long-text {
+		min-height: 140px;
+		line-height: 1.6;
+		overflow-wrap: anywhere;
+		resize: vertical;
+	}
+	#ghl_lead_create_modal.ml-wide-editor .modal-dialog {
+		max-width: 1100px !important;
+	}
+	#ghl_lead_create_modal .ml-long-text-expanded .ml-long-text {
+		height: 65vh !important;
+		min-height: 140px;
+	}
 </style>
 <?php $this->load->view('partials/phone_country_picker_assets'); ?>
 <div class="modal fade" id="ghl_lead_create_modal" tabindex="-1" role="dialog" aria-labelledby="ghl_lead_create_label" aria-hidden="true">
@@ -2254,13 +2267,19 @@ div.kt-datatable__pager-container {
 						<label for="manual_lead_sales_amount">Potential Sales Amount <span class="text-danger">*</span></label>
 						<input type="text" id="manual_lead_sales_amount" name="potential_sales_amount" class="form-control" inputmode="decimal" placeholder="RM100,000" maxlength="255" required>
 					</div></div>
-					<div class="form-group">
-						<label>Notes</label>
-						<textarea name="notes" class="form-control" rows="2" autocomplete="off"></textarea>
+					<div class="form-group ml-long-text-group">
+						<div class="d-flex align-items-center justify-content-between mb-2">
+							<label for="ml_notes" class="mb-0">Notes</label>
+							<button type="button" class="btn btn-sm btn-light-primary ml-expand-text" aria-controls="ml_notes" aria-expanded="false">Expand</button>
+						</div>
+						<textarea id="ml_notes" name="notes" class="form-control ml-long-text" rows="5" autocomplete="off"></textarea>
 					</div>
-					<div class="form-group">
-						<label>Lead Intro</label>
-						<textarea name="lead_intro" class="form-control" rows="6" autocomplete="off"></textarea>
+					<div class="form-group ml-long-text-group">
+						<div class="d-flex align-items-center justify-content-between mb-2">
+							<label for="ml_lead_intro" class="mb-0">Lead Intro</label>
+							<button type="button" class="btn btn-sm btn-light-primary ml-expand-text" aria-controls="ml_lead_intro" aria-expanded="false">Expand</button>
+						</div>
+						<textarea id="ml_lead_intro" name="lead_intro" class="form-control ml-long-text" rows="6" autocomplete="off"></textarea>
 					</div>
 					<!-- Create-only: dated status seed rows. Hidden in Edit mode (status
 					     history is managed there via the Lead Status action instead). -->
@@ -2354,6 +2373,34 @@ div.kt-datatable__pager-container {
 </div>
 <script>
 	$('[data-toggle="tooltip"]').tooltip();
+	function mlResizeLongText() {
+		$('#ghl_lead_create_form .ml-long-text').each(function() {
+			if (!this.getClientRects().length || $(this).closest('.ml-long-text-expanded').length) { return; }
+			this.style.height = 'auto';
+			this.style.height = Math.min(this.scrollHeight + this.offsetHeight - this.clientHeight, 360) + 'px';
+		});
+	}
+	function mlCollapseLongText() {
+		$('#ghl_lead_create_modal').removeClass('ml-wide-editor');
+		$('#ghl_lead_create_form .ml-long-text-group').removeClass('ml-long-text-expanded');
+		$('#ghl_lead_create_form .ml-expand-text').attr('aria-expanded', 'false').text('Expand');
+	}
+	$('#ghl_lead_create_form .ml-long-text').on('input', mlResizeLongText);
+	$('#ghl_lead_create_modal').on('shown.bs.modal', mlResizeLongText);
+	$(window).on('resize', mlResizeLongText);
+	$('#ghl_lead_create_form .ml-expand-text').on('click', function() {
+		var $group = $(this).closest('.ml-long-text-group');
+		var expand = !$group.hasClass('ml-long-text-expanded');
+		mlCollapseLongText();
+		if (expand) {
+			$group.addClass('ml-long-text-expanded');
+			$('#ghl_lead_create_modal').addClass('ml-wide-editor');
+			$(this).attr('aria-expanded', 'true').text('Collapse');
+		}
+		mlResizeLongText();
+		$group[0].scrollIntoView({ block: 'start' });
+		$group.find('textarea')[0].focus({ preventScroll: true });
+	});
 	$('#manual_lead_travel_range').daterangepicker({
 		parentEl: '#ghl_lead_create_modal',
 		buttonClasses: 'btn', applyClass: 'btn-primary', cancelClass: 'btn-secondary',
@@ -2501,6 +2548,7 @@ div.kt-datatable__pager-container {
 	// Reset the shared modal back to a blank Create form.
 	function mlResetCreate() {
 		mlEditGeneration++;
+		mlCollapseLongText();
 		var $form = $('#ghl_lead_create_form');
 		$form.data('edit-loading', false);
 		$('#manual_lead_status_changes').val('');
@@ -2592,6 +2640,7 @@ div.kt-datatable__pager-container {
 						set('client_type', d.client_type);
 					set('nature_of_business', d.nature_of_business); set('number_of_pax', d.number_of_pax); set('state', d.state);
 					set('notes', d.notes);               set('lead_intro', d.lead_intro);
+					mlResizeLongText();
 					$('#manual_lead_high_chance').val(d.high_chance).prop('disabled', false);
 					$submit.prop('disabled', false).html('<i class="la la-save"></i>Save Changes');
 				} else {
