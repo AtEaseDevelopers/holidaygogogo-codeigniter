@@ -12,7 +12,7 @@ class Guests_Model extends CI_Model
 		$level = (int) $this->session->userdata('level');
 		$admin_id = (int) $this->session->userdata('admin_id');
 		$team_ids = array();
-		if ($mode === 'manual' && in_array($level, array(25, 40, 45), true)) {
+		if ($mode === 'manual' && !in_array($level, array(10, 60), true)) {
 			$this->load->helper('team_scope');
 			$team_ids = team_member_ids_from_db($this->db, $admin_id);
 		}
@@ -527,7 +527,7 @@ class Guests_Model extends CI_Model
 			foreach($chg_par as $p) { $g_params[] = $p; }
 
 			// Split the shared GHL branch between its two pages: manual leads use
-			// own/team creator visibility; GHL excludes manual rows.
+			// own/team creator or Sales/OP visibility; GHL excludes manual rows.
 			list($ls_sql, $ls_params) = $this->Lead_Source_Scope($this->mode);
 			if($ls_sql !== '') {
 				$ghl_where .= $ls_sql;
@@ -2343,7 +2343,7 @@ GROUP BY mm.merge_key";
 	 * modal. Row actions supply the exact record ID alongside the contact key,
 	 * which may be shared by several leads. The key is generated from phone/email,
 	 * falling back to 'ghl:<id>' when neither is present. Applies the
-	 * SAME per-creator privacy the listing uses (mode 'manual'), so a viewer can't open
+	 * SAME creator/assignee/team visibility the listing uses (mode 'manual'), so a viewer can't open
 	 * a lead they aren't allowed to see by guessing the key. Returns the row or null.
 	 */
 	function Read_Manual_Lead_Detail($dedup_key, $lead_id = null)

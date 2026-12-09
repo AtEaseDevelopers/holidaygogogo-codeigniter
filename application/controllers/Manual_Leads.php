@@ -4,7 +4,7 @@ require FCPATH.'vendor/autoload.php'; // PhpSpreadsheet for the bulk-upload temp
  * Manual Leads page — hand-entered ("Manual") leads live here on their own page,
  * separate from GHL Leads for control + privacy. It reuses the Guest List view
  * and model (locked to mode 'manual' via Set_Mode) so it shares the GHL Leads
- * layout, but reads only lead_source='manual' rows with own/team creator
+ * layout, but reads only lead_source='manual' rows with own/team creator or Sales/OP
  * visibility (Owner/Marketing retain full visibility; see
  * Guests_Model::Build_Branches + guest_list_ghl_lead_source_scope).
  */
@@ -70,7 +70,7 @@ class Manual_Leads extends MY_Controller
 
 	/**
 	 * Export the filtered Manual Leads to Excel (all pages at once). Respects the
-	 * same per-creator visibility as the listing (mode 'manual').
+	 * same creator/assignee/team visibility as the listing (mode 'manual').
 	 */
 	function Download()
 	{
@@ -85,7 +85,7 @@ class Manual_Leads extends MY_Controller
 	/**
 	 * Create a hand-entered ("Manual") lead from the Create Lead modal. Stored in
 	 * ghl_contacts with a synthetic "manual:<uid>" id, lead_source = 'manual' and
-	 * created_by = the current admin (drives per-creator visibility). The GHL API
+	 * created_by = the current admin (one of the visibility links). The GHL API
 	 * sync never touches it. Redirects back to the listing with a flash message.
 	 */
 	function Create()
@@ -167,7 +167,7 @@ class Manual_Leads extends MY_Controller
 	 * Update an existing hand-entered ("Manual") lead from the Edit Lead modal
 	 * (the same form as Create, in edit mode). POST lead_id, dedup_key + the lead fields.
 	 * The lead must be visible to the current viewer (Read_Manual_Lead_Detail
-	 * applies the same per-creator 'manual' scope as the listing), so a viewer can
+	 * applies the same creator/assignee/team 'manual' scope as the listing), so a viewer can
 	 * only edit a lead they are allowed to see. The identity/ownership columns
 	 * (contact_id, lead_source, created_by, date_added) are never changed — see
 	 * Ghl_Contacts_Model::update_manual_lead. Redirects back with a flash message.
@@ -239,7 +239,7 @@ class Manual_Leads extends MY_Controller
 	 * GET ?lead_id=…&dedup_key=… Returns { ok, lead:{...raw fields...} }. Unlike View_Lead
 	 * (which formats for display), this returns date_of_birth as Y-m-d for the date
 	 * input and tags as a comma-joined string for the tags text field. Same
-	 * per-creator visibility as the listing (via Read_Manual_Lead_Detail).
+	 * creator/assignee/team visibility as the listing (via Read_Manual_Lead_Detail).
 	 */
 	function Edit_Data()
 	{
@@ -295,7 +295,7 @@ class Manual_Leads extends MY_Controller
 
 	/**
 	 * Read one manual lead's full detail for the Action ▸ View modal. GET ?lead_id=…&dedup_key=…
-	 * Returns { ok, lead:{...formatted fields...} }. Respects per-creator visibility
+	 * Returns { ok, lead:{...formatted fields...} }. Respects creator/assignee/team visibility
 	 * (Read_Manual_Lead_Detail applies the same 'manual' scope as the listing), so a
 	 * viewer can only open a lead they are allowed to see.
 	 */

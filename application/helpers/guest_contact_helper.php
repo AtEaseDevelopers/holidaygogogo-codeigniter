@@ -915,9 +915,9 @@ if (!function_exists('guest_list_ghl_lead_source_scope')) {
      * lead pages, plus per-creator privacy on the Manual Leads page:
      *   - mode 'ghl'    → synced leads only; hide hand-entered rows
      *                     ("moved out" to the Manual Leads page).
-     *   - mode 'manual' → hand-entered rows only; Team Lead (25), OP (40) and
-     *                     OP Team Lead (45) see their team's created leads.
-     *                     Owner (10) / Marketing (60) see all; others see own.
+     *   - mode 'manual' → hand-entered rows created by or assigned to the viewer
+     *                     or their team (Sales / OP). Owner (10) / Marketing (60)
+     *                     retain full visibility.
      *   - anything else ('all' campaign picker) → no filter (keeps both sources).
      *
      * Pure (no DB/session): the caller passes the viewer's level + admin id, so
@@ -938,14 +938,19 @@ if (!function_exists('guest_list_ghl_lead_source_scope')) {
 
         if ($mode === 'manual') {
             $sql = " AND gc.lead_source = 'manual' ";
-            if (in_array((int) $level, array(25, 40, 45), true)) {
-                $ids = array_values(array_unique(array_merge(array((int) $admin_id), array_map('intval', $team_ids))));
-                $sql .= ' AND gc.created_by IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ';
-                return array($sql, $ids);
-            }
             if (!in_array((int) $level, array(10, 60), true)) {
-                $sql .= " AND gc.created_by = ? ";
-                return array($sql, array((int) $admin_id));
+                $ids = array_values(array_unique(array_filter(
+                    array_merge(array((int) $admin_id), array_map('intval', $team_ids)),
+                    function ($id) { return $id > 0; }
+                )));
+                if (empty($ids)) {
+                    return array($sql . ' AND 1 = 0 ', array());
+                }
+                $placeholders = implode(',', array_fill(0, count($ids), '?'));
+                $sql .= " AND (gc.created_by IN ({$placeholders})"
+                    . " OR gc.sales_person_id IN ({$placeholders})"
+                    . " OR gc.op_id IN ({$placeholders})) ";
+                return array($sql, array_merge($ids, $ids, $ids));
             }
             return array($sql, array());
         }
