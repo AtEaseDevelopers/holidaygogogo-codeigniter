@@ -1228,6 +1228,9 @@ div.kt-datatable__pager-container {
 														<?php if($lc_can_edit) { ?>
 															<a href="javascript:;" class="dropdown-item js-edit-lead" data-lead-id="<?php echo isset($g->ManualLeadID) ? (int) $g->ManualLeadID : 0; ?>" style="font-size:11px;" data-dedup-key="<?php echo htmlspecialchars($g->dedup_key, ENT_QUOTES); ?>">Edit Lead</a>
 														<?php } ?>
+														<?php if((int) $this->session->userdata('level') === 10) { ?>
+															<a href="#" class="dropdown-item js-delete-lead text-danger" data-lead-id="<?php echo (int) $g->ManualLeadID; ?>" data-dedup-key="<?php echo htmlspecialchars($g->dedup_key, ENT_QUOTES); ?>" data-name="<?php echo htmlspecialchars($g->Name, ENT_QUOTES); ?>" style="font-size:11px;">Delete Lead</a>
+														<?php } ?>
 													<?php } ?>
 													<?php if(!$is_ghl_row) { ?>
 														<?php if($list_base === 'Customer' && !empty($g->CustomerID)) { ?>
@@ -2525,6 +2528,28 @@ div.kt-datatable__pager-container {
 	var ML_CREATE_ACTION = '<?php echo base_url('Manual_Leads/Create'); ?>';
 	var ML_UPDATE_ACTION = <?php echo json_encode(base_url('Manual_Leads/Update') . ($manual_lead_query !== '' ? '?' . $manual_lead_query : '')); ?>;
 	var ML_EDIT_URL      = '<?php echo base_url('Manual_Leads/Edit_Data'); ?>';
+
+	$(document).on('click', '.js-delete-lead', function(e) {
+		e.preventDefault();
+		var $link = $(this);
+		Swal.fire({
+			title: 'Delete this manual lead?',
+			text: 'Permanently delete the manual lead for ' + ($link.attr('data-name') || 'this contact') + '? Shared contact history will be kept.',
+			icon: 'warning',
+			showCancelButton: true,
+			confirmButtonText: 'Yes, delete',
+			confirmButtonColor: '#d33'
+		}).then(function(result) {
+			if (!result.isConfirmed) return;
+			var $form = $('<form>', {
+				method: 'post',
+				action: <?php echo json_encode(base_url('Manual_Leads/Delete') . ($manual_lead_query !== '' ? '?' . $manual_lead_query : '')); ?>
+			});
+			$('<input>', { type: 'hidden', name: 'lead_id', value: $link.attr('data-lead-id') }).appendTo($form);
+			$('<input>', { type: 'hidden', name: 'dedup_key', value: $link.attr('data-dedup-key') }).appendTo($form);
+			$form.appendTo('body').trigger('submit');
+		});
+	});
 
 	// Read a stored phone "+60 123456789" into { code:'+60', local:'123456789' }
 	// so the Edit action can pre-fill the dial-code picker. Mirrors the server

@@ -233,6 +233,16 @@ class Ghl_Contacts_Model extends CI_Model
         return ($row->dedup_key !== null) ? (string) $row->dedup_key : ('ghl:' . (int) $row->id);
     }
 
+    /** Delete one manual lead, preserving history keyed to the shared contact. */
+    public function delete_manual_lead($id)
+    {
+        if (!is_scalar($id) || !ctype_digit((string) $id) || (int) $id < 1) {
+            return false;
+        }
+        return $this->db->where('id', (int) $id)->where('lead_source', 'manual')
+            ->delete('ghl_contacts') && $this->db->affected_rows() === 1;
+    }
+
     public function get_last_contact_cursor()
     {
         $row = $this->db

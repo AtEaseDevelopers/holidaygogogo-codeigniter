@@ -132,6 +132,40 @@ class Manual_Leads extends MY_Controller
 		redirect(base_url('Manual_Leads'));
 	}
 
+	/** Delete only the selected manual record; contact history may be shared. */
+	function Delete()
+	{
+		if ((int) $this->session->userdata('level') !== 10) {
+			show_error('Only the owner can delete manual leads.', 403);
+			return;
+		}
+		if ($this->input->method() !== 'post') {
+			show_error('Use POST to delete a manual lead.', 405);
+			return;
+		}
+
+		$query = http_build_query((array) $this->input->get(), '', '&');
+		$return_url = base_url('Manual_Leads') . ($query !== '' ? '?' . $query : '');
+		$key = $this->input->post('dedup_key');
+		$id = $this->input->post('lead_id');
+		$existing = is_string($key) && $key !== '' && is_scalar($id)
+			&& ctype_digit((string) $id) && (int) $id > 0
+			? $this->Guests_Model->Read_Manual_Lead_Detail($key, $id) : null;
+		if (!$existing) {
+			$this->session->set_flashdata('ghl_lead_error', 'Lead not found.');
+			redirect($return_url);
+			return;
+		}
+
+		$this->load->model('Ghl_Contacts_Model');
+		if ($this->Ghl_Contacts_Model->delete_manual_lead($existing->id)) {
+			$this->session->set_flashdata('ghl_lead_success', 'Manual lead deleted.');
+		} else {
+			$this->session->set_flashdata('ghl_lead_error', 'Could not delete the lead. Please try again.');
+		}
+		redirect($return_url);
+	}
+
 	private function Validate_Lead_Form(&$prepared, $existing = null)
 	{
 		if (!$prepared['ok']) { return; }
