@@ -52,6 +52,7 @@ if (!function_exists('costing_import_package_columns')) {
             'AD HOC PER PAX'         => 'ad_hoc_per_pax',
             'FLIGHT MODE'            => 'quote_flight_mode',
             'HOTEL COLUMNS'          => 'quote_hotel_columns',
+            'PRICING TABLE TITLE'    => 'quote_pricing_title',
             'HOTEL TITLE LABEL'      => 'quote_hotel_title_label',
             'SHOW SINGLE SUPPLEMENT' => 'quote_show_single_supp',
             'INCLUDE'                => 'itinerary_include',
@@ -588,6 +589,7 @@ if (!function_exists('costing_import_assemble_packages')) {
             $quote_level = array(
                 'quote_flight_mode'       => $flight_mode !== null ? $flight_mode : $flight_mode_raw,
                 'quote_hotel_columns'     => costing_import_split_columns($rec['quote_hotel_columns']),
+                'quote_pricing_title'     => isset($rec['quote_pricing_title']) ? trim((string) $rec['quote_pricing_title']) : '',
                 'quote_hotel_title_label' => trim((string) $rec['quote_hotel_title_label']),
                 'quote_show_single_supp'  => trim((string) $rec['quote_show_single_supp']) === '' ? 1
                     : (costing_import_bool($rec['quote_show_single_supp']) ? 1 : 0),

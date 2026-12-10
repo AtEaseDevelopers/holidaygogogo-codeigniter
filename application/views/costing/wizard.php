@@ -767,6 +767,11 @@ $no_multiply_category_codes = $CI->Costing_Category_Model->Read_No_Multiply_Code
                         <small class="text-muted">Red note shown beside the travel date.</small>
                     </div>
                 </div>
+                <div class="mb-4">
+                    <label for="cw-pricing-title" class="font-weight-bold mb-1">Table title</label>
+                    <input type="text" class="form-control" name="quote_pricing_title" id="cw-pricing-title" value="<?php echo html_escape(costing_quote_normalize_pricing_title($q_val('quote_pricing_title'))); ?>" maxlength="120" placeholder="e.g. Pricing per person">
+                    <small class="text-muted">Heading above the pricing table on the quotation. Leave blank to use Pricing per person.</small>
+                </div>
                 <div id="cw-primary-hotel-editor">
                 <div class="row">
                     <div class="col-md-6 mb-4">

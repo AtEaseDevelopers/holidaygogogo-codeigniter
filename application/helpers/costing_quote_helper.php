@@ -130,6 +130,16 @@ if (!function_exists('costing_quote_hotel_title_presets')) {
     }
 }
 
+if (!function_exists('costing_quote_normalize_pricing_title')) {
+    /** Main pricing table heading, with the legacy title as the default. */
+    function costing_quote_normalize_pricing_title($value)
+    {
+        $value = is_scalar($value) ? trim((string) $value) : '';
+        if ($value === '') { return 'Pricing per person'; }
+        return function_exists('mb_substr') ? mb_substr($value, 0, 120, 'UTF-8') : substr($value, 0, 120);
+    }
+}
+
 if (!function_exists('costing_quote_normalize_hotel_title_label')) {
     /**
      * Keep a custom first-column title within the stored VARCHAR(40) limit,
@@ -410,7 +420,7 @@ if (!function_exists('costing_quote_prepare_extra_level')) {
      * @param array $post
      * @return array {quote_flight_mode:string, quote_hotel_columns:string(JSON),
      *                quote_hotel_pcts:string(JSON), quote_hotel_title_label:string,
-     *                quote_show_single_supp:int}
+     *                quote_show_single_supp:int, quote_pricing_title:string}
      */
     function costing_quote_prepare_extra_level($post)
     {
@@ -420,6 +430,7 @@ if (!function_exists('costing_quote_prepare_extra_level')) {
             'quote_flight_mode'       => costing_quote_normalize_flight_mode(isset($post['quote_flight_mode']) ? $post['quote_flight_mode'] : null),
             'quote_hotel_columns'     => json_encode($columns),
             'quote_hotel_pcts'        => json_encode(costing_quote_hotel_pcts_normalize(isset($post['quote_hotel_pcts']) ? $post['quote_hotel_pcts'] : null, count($columns))),
+            'quote_pricing_title'     => costing_quote_normalize_pricing_title(isset($post['quote_pricing_title']) ? $post['quote_pricing_title'] : null),
             'quote_hotel_title_label' => costing_quote_normalize_hotel_title_label(isset($post['quote_hotel_title_label']) ? $post['quote_hotel_title_label'] : null),
             'quote_show_single_supp'  => costing_quote_single_supp_enabled(isset($post['quote_show_single_supp']) ? $post['quote_show_single_supp'] : null) ? 1 : 0,
         );

@@ -199,6 +199,7 @@ if (!function_exists('costing_packages_export_package_record')) {
             'ad_hoc_per_pax'         => $has_booking ? costing_packages_export_num($get('ad_hoc_per_pax')) : '',
             'quote_flight_mode'      => (string) $get('quote_flight_mode'),
             'quote_hotel_columns'    => costing_packages_export_hotel_columns_cell($get('quote_hotel_columns')),
+            'quote_pricing_title'     => (string) $get('quote_pricing_title'),
             'quote_hotel_title_label' => (string) $get('quote_hotel_title_label'),
             'quote_show_single_supp' => costing_packages_export_optional_yn(
                 array_key_exists('quote_show_single_supp', $pkg) ? $pkg['quote_show_single_supp'] : null

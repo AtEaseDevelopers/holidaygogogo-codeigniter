@@ -133,7 +133,7 @@ $ShowSingleSupp = $ShowSingleSupp && costing_quote_hotel_rows_have_single_supp($
 
 // Keep the original pricing table first, followed by independent add-on tables.
 $PricingTables = array(array(
-    'title' => 'Pricing per person', 'primary' => true,
+    'title' => costing_quote_normalize_pricing_title($qv('quote_pricing_title')), 'primary' => true,
     'columns' => $HotelColumns, 'title_label' => $HotelTitleLabel,
     'show_single' => $ShowSingleSupp, 'rows' => $HotelRows, 'note' => $HotelNote,
 ));
