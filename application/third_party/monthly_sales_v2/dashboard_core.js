@@ -39,7 +39,7 @@ function uiTable(rows,cols,limit=0){const items=limit?A(rows).slice(0,limit):A(r
 function sectionTitle(num,title,desc,badge=''){return `<div class="section-head"><div><h2><span class="section-number">${num}</span>${E(title)}</h2>${desc?`<p>${E(desc)}</p>`:''}</div>${badge?`<span class="chip">${E(badge)}</span>`:''}</div>`}
 function tile(label,value,old,format=money,footer=''){
  const now=format(value),prior=N(old);const delta=prior!==null&&N(value)!==null?value-prior:null;
- let details=footer?E(footer):'No comparison selected';if(delta!==null){const pp=format===percent;let p=old!==0?`${(100*delta/old).toFixed(1)}%`:'New baseline';details=pp?`Compared ${E(format(old))} · <span class="${delta>=0?'up':'down'}">${delta>=0?'+':''}${E(delta.toFixed(1))} pp</span>`:`Compared ${E(format(old))} · <span class="${delta>=0?'up':'down'}">${delta>0?'+':''}${E(format(delta))} (${E(p)})</span>`}
+ let details=footer?E(footer):N(value)===null?'Value unavailable':old===null?'Comparison unavailable':'No comparison selected';if(delta!==null){const pp=format===percent;let p=old!==0?`${(100*delta/old).toFixed(1)}%`:'New baseline';details=pp?`Compared ${E(format(old))} · <span class="${delta>=0?'up':'down'}">${delta>=0?'+':''}${E(delta.toFixed(1))} pp</span>`:`Compared ${E(format(old))} · <span class="${delta>=0?'up':'down'}">${delta>0?'+':''}${E(format(delta))} (${E(p)})</span>`}
  return `<div class="tile"><div class="lbl">${E(label)}</div><div class="val">${E(now)}</div><div class="detail">${details}</div></div>`;
 }
 function kpis(rows){return '<div class="tiles">'+rows.map(r=>tile(...r)).join('')+'</div>'}

@@ -130,9 +130,26 @@ def period_report(data,period,generated_at='2026-12-04T12:00:00+08:00'):
     # Use actual closing balance of ALL bookings created by report end (not just bookings of this month).
     outstanding=Decimal(0);credits=Decimal(0)
     for b in bk.values():
-        if b['booking_date']>end or not b.get('value_history_verified',True):continue
-        due=effective_value(b,end)
-        paid=sumd((dec(p['amount']) if p['kind']=='customer_in' else -dec(p['amount'])) for p in bybook[b['id']] if p['date']<=end and p['kind'] in ('customer_in','customer_refund'))
+        if b['booking_date']>end or not b.get('include_in_outstanding',True):continue
+        if not b.get('value_history_verified',True) or not b.get('payment_history_valid',True):
+            if history_complete:issues.append({'code':'OUTSTANDING_BOOKING_EXCLUDED','severity':'warning','booking_id':b['id'],
+                'message':f'Booking {b["id"]} was excluded from closing balances because its value history or approved payments are invalid'})
+            continue
+        # Restore the contract after reinstatement; cancellation is a dated balance state.
+        due=dec(b['booked_value'])
+        for ev in sorted(b.get('events',[]),key=lambda e:(e['date'],e.get('id',''))):
+            if ev['date']<=end and ev['type']=='value_adjustment':due=dec(ev['new_value'])
+        if b['id'] in cancelled_ids:
+            cancellation=next((ev for ev in reversed(sorted(b.get('events',[]),key=lambda e:(e['date'],e.get('id',''))))
+                               if ev['date']<=end and ev['type']=='cancellation'), {})
+            due=dec(cancellation.get('retained_fee',0))
+        closing_payments=[p for p in bybook[b['id']] if p['date']<=end]
+        has_customer_receipt=any(p['kind']=='customer_in' and dec(p['amount'])>0 for p in closing_payments)
+        paid=sumd((dec(p['amount']) if p['kind']=='customer_in' else -dec(p['amount'])) for p in closing_payments if p['kind'] in ('customer_in','customer_refund'))
+        # Commission-only bookings settle through supplier commission; extra commission
+        # on a normal customer booking must not reduce the customer's outstanding.
+        if not has_customer_receipt:
+            paid+=sumd(p['amount'] for p in closing_payments if p.get('commission_receipt'))
         outstanding+=max(Decimal(0),due-paid)
         credits+=max(Decimal(0),paid-due)
     # Full-lifecycle profitability: finalization required, recognize once in trip-completion month.

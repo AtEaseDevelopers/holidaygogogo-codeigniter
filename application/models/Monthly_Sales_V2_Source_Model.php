@@ -43,8 +43,8 @@ class Monthly_Sales_V2_Source_Model extends CI_Model
                 FROM product p LEFT JOIN category c ON c.CategoryID = p.CategoryID
                 WHERE p.ProductCode IS NOT NULL AND p.ProductCode <> '' ORDER BY p.ProductCode, p.ProductID");
             $snapshot = array('bookings' => array_values($bookings), 'payments' => $payments, 'products' => $products,
-                'metadata' => array('historical_payment_coverage_complete' => false,
-                    'full_approved_payment_history_loaded' => true, 'profitability_basis' => 'completed_booking_status'));
+                'metadata' => array('full_approved_payment_history_loaded' => true,
+                    'profitability_basis' => 'completed_booking_status'));
             if (!$this->db->trans_commit()) { throw new RuntimeException('Could not complete the V2 reporting read.'); }
             return $snapshot;
         } catch (Throwable $error) {

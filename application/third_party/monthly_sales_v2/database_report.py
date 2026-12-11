@@ -89,6 +89,7 @@ def normalize(snapshot, period):
         agent = (agent2 if agent1 in {'HC CS', 'CHEN', 'HANI', 'EMA'} else agent1) if '2026-01' <= created[:7] <= '2026-05' else (agent2 or agent1)
         statuses = [c for c in changes if c['field'] == 'Status' and c['changed_at'][:7] > period]
         status = statuses[0]['old_value'] if statuses else row['Status']
+        closing_title = next((e['title'] for e in reversed(document_events) if e['date'][:7] <= period), None)
         bookings.append({'id': bid, 'booking_date': created, 'booked_value': cash(value) if value_history_verified else None, 'events': events,
             'value_history_verified': value_history_verified,
             'source': row['source'], 'agent': agent, 'team': row['team'], 'destination': row['destination'],
@@ -97,6 +98,7 @@ def normalize(snapshot, period):
             'final_booking_value': cash(database_money(row['NetTotal'])),
             'trip_end_date': iso(row['EndDate']), 'financial_finalized_at': None, 'costs_finalized': False,
             'include_in_booking_performance': value_history_verified and status != 'N' and iso(row['booked_on']) is not None,
+            'include_in_outstanding': status != 'N' and closing_title == 'BOOKING CONFIRMATION' and iso(row['booked_on']) is not None,
             'undated_cancelled': row['CancelStatus'] == 'Y' and not any(e['type'] == 'cancellation' for e in events),
             'document_events': document_events})
     invalid_payment_booking_ids = set()
@@ -122,14 +124,15 @@ def normalize(snapshot, period):
             kind = 'other_in' if incoming else 'other_out'
             issues.append({'code': 'UNCLASSIFIED_PAYMENT_TYPE', 'severity': 'warning', 'message': 'An unclassified payment is included in destination cash flow as other cash movement.'})
         payments.append({'id': str(row['PaymentID']), 'booking_id': str(row['BookingID']), 'date': when,
-                         'kind': kind, 'amount': cash(credit if incoming else debit), 'approved': True})
+                         'kind': kind, 'amount': cash(credit if incoming else debit), 'approved': True,
+                         'commission_receipt': incoming and typ == 'AGENT COMMISSION FROM SUPPLIER'})
     for booking in bookings:
         booking['payment_history_valid'] = booking['id'] not in invalid_payment_booking_ids
     def input_range(values):
         values = sorted(v for v in values if v and v[:7] == period)
         return {'min': values[0] if values else None, 'max': values[-1] if values else None}
     return {'bookings': bookings, 'payments': payments, 'products': snapshot['products'],
-            'metadata': {'historical_payment_coverage_complete': False,
+            'metadata': {'historical_payment_coverage_complete': snapshot.get('metadata', {}).get('full_approved_payment_history_loaded') is True,
                          'profitability_basis': 'completed_booking_status',
                          'profitability_payment_coverage_complete': snapshot.get('metadata', {}).get('full_approved_payment_history_loaded') is True,
                          'booking_input_range': input_range(iso(r['booked_on']) for r in snapshot['bookings']),

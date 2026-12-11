@@ -246,7 +246,13 @@ class Monthly_Sales_V2_Tracking_Model extends CI_Model
                 }
             }
         }
-        return array_unique(array_filter($months));
+        $months = array_unique(array_filter($months));
+        // A historical balance correction changes every later month-end balance.
+        if ($months && in_array($source, array('booking', 'booking_log', 'payment'), true)) {
+            $later = $this->query('SELECT report_month FROM hggg_report_v2_month_versions WHERE report_month >= ?', array(min($months)))->result_array();
+            $months = array_unique(array_merge($months, array_column($later, 'report_month')));
+        }
+        return $months;
     }
 
     public function consumeDueDates()
