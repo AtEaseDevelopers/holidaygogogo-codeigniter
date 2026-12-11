@@ -50,7 +50,7 @@ def report_sheets(data):
       'Sales Cash Flow':[['Metric','RM']]+[[k,v] for k,v in sales.items() if isinstance(v,(int,float))],
       'Booking Summary':[['Metric','Value']]+[[k,v] for k,v in book.items() if isinstance(v,(int,float))],
       'Profitability Summary':[['Metric','Value']]+[[k,v] for k,v in profit.items() if isinstance(v,(int,float))]}
-    sheets['Document Amounts']=[['Document stage','Amount (RM)','Count'],['Quotation',book.get('quotation_amount'),book.get('quotation_count')],['Pro Forma Invoice',book.get('proforma_invoice_amount'),book.get('proforma_invoice_count')],['Basis','Once per booking per stage entered in the month; stage-entry day value. Not additive to new booking value.']]
+    sheets['Document Amounts']=[['Document stage','Amount (RM)','Count'],['Quotation',book.get('quotation_amount'),book.get('quotation_count')],['Pro Forma Invoice',book.get('proforma_invoice_amount'),book.get('proforma_invoice_count')],['Basis','Current document stage and current value, grouped by booking creation month. Stage changes reclassify the original month.']]
     sheets['Data Quality']=[['Code','Severity','Message']]+[[x.get('code'),x.get('severity'),x.get('message')] for x in data.get('quality',{}).get('issues',[])]
     sheets['Destination Cash Flow']=rows_from_records(sales.get('destination_cash_flow'),[
       ('Destination','name'),('Payment In (RM)','payment_in'),('Payment Out (RM)','payment_out'),('Net cash flow','net_flow')])

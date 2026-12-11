@@ -87,9 +87,16 @@ def period_report(data,period,generated_at='2026-12-04T12:00:00+08:00'):
     currentpayments=[p for p in payments if mo(p['date'])==period]
     bybook=defaultdict(list)
     for p in payments:bybook[p.get('booking_id','')].append(p)
-    newbook=[b for b in bk.values() if mo(b['booking_date'])==period and b.get('include_in_booking_performance',True)]
-    # Booked value on booking date is immutable: later cancellations/amendments are separate event facts.
-    booked_events=[{'booking_id':b['id'],'amount':dec(b['booked_value'])} for b in newbook]
+    current_stage_basis=data.get('metadata',{}).get('booking_performance_basis')=='creation_month_current_stage'
+    def performance_value(b):
+        return dec(b['final_booking_value'] if current_stage_basis else b['booked_value'])
+    cohort=[b for b in bk.values() if mo(b['booking_date'])==period and
+            b.get('include_in_current_stage_performance',False)] if current_stage_basis else []
+    confirmations=[b for b in cohort if b['current_document_title']=='BOOKING CONFIRMATION']
+    newbook=([b for b in confirmations if not b['current_cancelled']] if current_stage_basis else
+             [b for b in bk.values() if mo(b['booking_date'])==period and b.get('include_in_booking_performance',True)])
+    # Live database reports reclassify current values within the original creation month.
+    booked_events=[{'booking_id':b['id'],'amount':performance_value(b)} for b in newbook]
     new_value=sumd(e['amount'] for e in booked_events)
     adjustments=[];cancel_count=0;cancelled_value=Decimal(0)
     for b in bk.values():
@@ -106,6 +113,9 @@ def period_report(data,period,generated_at='2026-12-04T12:00:00+08:00'):
                     cancel_count+=1;cancelled_value+=prev-remaining
                     adjustments.append({'booking_id':b['id'],'amount':remaining-prev})
                 prev=remaining
+    if current_stage_basis:
+        cancel_count=sum(b['current_cancelled'] for b in confirmations)
+        cancelled_value=sumd(performance_value(b) for b in confirmations if b['current_cancelled'])
     cancelled_ids=set()
     for b in bk.values():
         cancelled=b.get('undated_cancelled',False)
@@ -199,11 +209,12 @@ def period_report(data,period,generated_at='2026-12-04T12:00:00+08:00'):
     bbook={k:amounts_by_group(booked_events,bk,k,'value') for k in ('source','agent','team','destination','region','product_type')}
     statusfacts=[]
     for b in newbook:
-        if b['id'] in cancelled_ids:status='Cancelled'
+        if (b['current_cancelled'] if current_stage_basis else b['id'] in cancelled_ids):status='Cancelled'
+        elif current_stage_basis:status='Completed' if b.get('completed_status') else 'Confirmed'
         elif b.get('trip_end_date') and b['trip_end_date']<=end:status='Completed'
         elif any(p['kind']=='customer_in' and p['date']<=end for p in bybook[b['id']]):status='Confirmed'
         else:status='Unconfirmed'
-        statusfacts.append({'booking_id':b['id'],'amount':dec(b['booked_value']),'status':status})
+        statusfacts.append({'booking_id':b['id'],'amount':performance_value(b),'status':status})
     sg=defaultdict(lambda:{'ids':set(),'value':Decimal(0)})
     for f in statusfacts:sg[f['status']]['ids'].add(f['booking_id']);sg[f['status']]['value']+=f['amount']
     bbook['status']=[{'name':k,'value':cash(v['value']),'bookings':len(v['ids'])} for k,v in sg.items()]
@@ -216,17 +227,23 @@ def period_report(data,period,generated_at='2026-12-04T12:00:00+08:00'):
         if len(codes)>1:multi+=1
         for code in codes:productsrank[code]['occurrence_ids'].add(b['id'])
         primary=b.get('primary_product_code') or (codes[0] if codes else 'UNASSIGNED')
-        r=productsrank[primary];r['primary_ids'].add(b['id']);r['attributed_value']+=dec(b['booked_value'])
+        r=productsrank[primary];r['primary_ids'].add(b['id']);r['attributed_value']+=performance_value(b)
     rank=[]
     for code,v in productsrank.items():
         rank.append({'code':code,'name':catalog.get(code,{}).get('name',code),
          'occurrences':len(v['occurrence_ids']),'primary_bookings':len(v['primary_ids']),
          'attributed_value':cash(v['attributed_value'])})
     rank.sort(key=lambda x:(-x['attributed_value'],x['code']))
-    # Each document stage is counted once per booking per month, at its last entry
-    # in that month. Stage amounts are pipeline observations, never extra booked value.
+    # Current-stage database reports use one category per creation-month booking.
+    # Historical fact fixtures retain their explicit dated-stage contract.
     documents={key:{'amount':Decimal(0),'count':0} for key in ('quotation','proforma_invoice')}
-    for b in bk.values():
+    for b in (cohort if current_stage_basis else bk.values()):
+        if current_stage_basis:
+            key={'QUOTATION':'quotation','PROFORMA INVOICE':'proforma_invoice'}.get(b['current_document_title'])
+            if key:
+                documents[key]['amount']+=performance_value(b)
+                documents[key]['count']+=1
+            continue
         if not b.get('include_in_booking_performance',True):continue
         selected={}
         for ev in b.get('document_events',[]):
@@ -243,6 +260,7 @@ def period_report(data,period,generated_at='2026-12-04T12:00:00+08:00'):
       'metadata':{'generated_at':generated_at,'booking_input_range':data.get('metadata',{}).get('booking_input_range'),
          'payment_input_range':data.get('metadata',{}).get('payment_input_range'),
          'profitability_basis':data.get('metadata',{}).get('profitability_basis','explicit_financial_finalization'),
+         'booking_performance_basis':data.get('metadata',{}).get('booking_performance_basis','historical_events'),
          'basis':'Deterministic normalized booking + full historical approved payment ledger'},
       'sales':{'gross_receipts':cash(gross),'customer_refunds':cash(refunds),'net_receipts':cash(gross-refunds),
          'supplier_payments':cash(txsum('supplier_out')),'supplier_refunds':cash(txsum('supplier_refund')),
@@ -253,7 +271,7 @@ def period_report(data,period,generated_at='2026-12-04T12:00:00+08:00'):
           'proforma_invoice_amount':cash(documents['proforma_invoice']['amount']),'proforma_invoice_count':documents['proforma_invoice']['count'],
           'new_count':len(newbook),'new_value':cash(new_value),
           'avg':cash(new_value/Decimal(len(newbook))) if newbook else None,
-          'median':cash(Decimal(str(median([dec(b['booked_value']) for b in newbook])))) if newbook else None,
+          'median':cash(Decimal(str(median([performance_value(b) for b in newbook])))) if newbook else None,
           'cancellations_in_period':cancel_count,'cancelled_value':cash(cancelled_value),
           'adjustments':cash(sumd(e['amount'] for e in adjustments)),
           'by_source':bbook['source'],'by_agent':bbook['agent'],'by_team':bbook['team'],

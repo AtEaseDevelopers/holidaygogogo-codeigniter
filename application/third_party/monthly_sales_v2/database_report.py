@@ -60,7 +60,7 @@ def normalize(snapshot, period):
                 for c in changes)):
             issues.append({'code': 'BOOKING_VALUE_HISTORY_INCOMPLETE', 'severity': 'warning',
                 'booking_number': row.get('BookingNumber'), 'excluded_record': True,
-                'message': 'Booking ' + bid + ' is excluded from booking performance because its current amount does not reconcile with its value audit trail. Approved cash payments remain included.'})
+                'message': 'Booking ' + bid + ' has incomplete value history and is excluded from historical balances. Current-stage booking performance and approved cash payments remain included.'})
         events = []
         for i, c in enumerate(changes):
             when = iso(c['changed_at'])
@@ -92,6 +92,9 @@ def normalize(snapshot, period):
         closing_title = next((e['title'] for e in reversed(document_events) if e['date'][:7] <= period), None)
         bookings.append({'id': bid, 'booking_date': created, 'booked_value': cash(value) if value_history_verified else None, 'events': events,
             'value_history_verified': value_history_verified,
+            'current_document_title': norm(row['BookingConfirmationTitle']),
+            'current_cancelled': norm(row['CancelStatus']) == 'Y',
+            'include_in_current_stage_performance': norm(row['Status']) != 'N' and iso(row['booked_on']) is not None,
             'source': row['source'], 'agent': agent, 'team': row['team'], 'destination': row['destination'],
             'region': product.get('region'), 'product_type': kind, 'product_codes': codes, 'primary_product_code': primary,
             'completed_status': norm(row['Status']) == 'Y' and norm(row.get('AfterSalesService')) == 'COMPLETE' and norm(row['CancelStatus']) != 'Y',
@@ -134,6 +137,7 @@ def normalize(snapshot, period):
     return {'bookings': bookings, 'payments': payments, 'products': snapshot['products'],
             'metadata': {'historical_payment_coverage_complete': snapshot.get('metadata', {}).get('full_approved_payment_history_loaded') is True,
                          'profitability_basis': 'completed_booking_status',
+                         'booking_performance_basis': 'creation_month_current_stage',
                          'profitability_payment_coverage_complete': snapshot.get('metadata', {}).get('full_approved_payment_history_loaded') is True,
                          'booking_input_range': input_range(iso(r['booked_on']) for r in snapshot['bookings']),
                          'payment_input_range': input_range(iso(r['paid_on']) for r in snapshot['payments'])}}, issues
