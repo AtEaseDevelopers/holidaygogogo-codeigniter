@@ -29,6 +29,9 @@ class Customer_Analysis_Model extends CI_Model
 		if ( ! empty($data['travel_assessment'])) {
 			$profile['travel_assessment'] = $data['travel_assessment'];
 		}
+		if (!empty($data['booking_completion'])) {
+			$profile['booking_completion'] = $data['booking_completion'];
+		}
 		$rec_tours    = isset($data['recommended_tours']) && is_array($data['recommended_tours']) ? $data['recommended_tours'] : array();
 		// The structured customer-facing comparison (intro/options/decision_guide/…).
 		$recommendation = isset($data['recommendation']) && is_array($data['recommendation']) ? $data['recommendation'] : array();
@@ -122,10 +125,10 @@ class Customer_Analysis_Model extends CI_Model
 
 	/**
 	 * The LATEST analysis per customer (dedup_key) whose current classification is
-	 * hot, warm or cold — powers the customer classification listing. Takes each customer's
+	 * hot, warm, cold or completed — powers the customer classification listing. Takes each customer's
 	 * most recent done analysis and includes it only when that row is classified,
 	 * so a later un-classified re-run doesn't resurrect a stale label.
-	 * Optionally filter to one bucket ('hot' | 'warm' | 'cold').
+	 * Optionally filter to one bucket ('hot' | 'warm' | 'cold' | 'completed').
 	 */
 	function Read_Classified($temperature = null, $q = '', $type = '')
 	{
@@ -137,9 +140,9 @@ class Customer_Analysis_Model extends CI_Model
 				WHERE status = 'done'
 				GROUP BY dedup_key
 			) latest ON latest.max_id = ca.id
-			WHERE ca.temperature IN ('hot','warm','cold')";
+			WHERE ca.temperature IN ('hot','warm','cold','completed')";
 		$bind = array();
-		if (in_array($temperature, array('hot', 'warm', 'cold'), true)) {
+		if (in_array($temperature, array('hot', 'warm', 'cold', 'completed'), true)) {
 			$sql .= " AND ca.temperature = ?";
 			$bind[] = $temperature;
 		}
@@ -157,6 +160,80 @@ class Customer_Analysis_Model extends CI_Model
 		return $this->db->query($sql, $bind)->result();
 	}
 
+	/** Batch-resolve current contact and salesperson details for classified rows by source. */
+	function Attach_Listing_Contacts($rows)
+	{
+		$groups = array();
+		foreach ($rows as $row) {
+			$row->ContactNum = '';
+			$row->CallingCode = '';
+			$row->SalesPerson = '';
+			$row->Type = $row->source_type === 'GHL Lead' ? 'GHL' : $row->source_type;
+			$groups[(string) $row->source_type][] = (string) $row->dedup_key;
+		}
+		foreach ($groups as $type => $keys) {
+			$keys = array_values(array_unique($keys));
+			$in = implode(',', array_fill(0, count($keys), '?'));
+			if ($type === 'GHL Lead' || $type === 'Manual Lead') {
+				$sql = "SELECT COALESCE(gc.dedup_key, CONCAT('ghl:', gc.id)) AS dedup_key,
+					gc.phone AS ContactNum, '' AS CallingCode,
+					COALESCE(NULLIF(TRIM(a.Name), ''), NULLIF(TRIM(gu.Name), ''), NULLIF(TRIM(gc.assigned_to), '')) AS SalesPerson
+					FROM ghl_contacts gc LEFT JOIN admin a ON a.AdminID = gc.sales_person_id
+					LEFT JOIN ghl_users gu ON gu.UserID = gc.assigned_to AND gu.LocationID = gc.location_id
+					WHERE COALESCE(gc.dedup_key, CONCAT('ghl:', gc.id)) IN ({$in})
+					AND " . ($type === 'Manual Lead' ? "gc.lead_source = 'manual'" : "(gc.lead_source IS NULL OR gc.lead_source != 'manual')") . "
+					ORDER BY gc.id DESC";
+			} elseif ($type === 'Customer') {
+				$sql = "SELECT RIGHT(REGEXP_REPLACE(c.phone_number, '[^0-9]', ''), 9) AS dedup_key,
+					c.phone_number AS ContactNum, cc.CountryCode AS CallingCode, a.Name AS SalesPerson
+					FROM customer c
+					LEFT JOIN booking b ON b.BookingID = (SELECT b2.BookingID FROM booking b2
+						WHERE b2.CustomerID = c.CustomerID AND b2.Status != 'N'
+						ORDER BY (b2.CancelStatus = 'N') DESC, b2.InsertDate DESC, b2.BookingID DESC LIMIT 1)
+					LEFT JOIN country_code cc ON cc.CountryCodeID = b.CountryCodeID
+					LEFT JOIN admin a ON a.AdminID = b.SalesAgent
+					WHERE RIGHT(REGEXP_REPLACE(c.phone_number, '[^0-9]', ''), 9) IN ({$in})
+					ORDER BY c.CustomerID DESC";
+			} elseif ($type === 'Guest List') {
+				$sql = "SELECT gl.dedup_key, gl.Mobile AS ContactNum, cc.CountryCode AS CallingCode, a.Name AS SalesPerson
+					FROM guest_list gl JOIN booking b ON b.BookingID = gl.BookingID
+					LEFT JOIN country_code cc ON cc.CountryCodeID = gl.CountryCodeID
+					LEFT JOIN admin a ON a.AdminID = b.SalesAgent
+					WHERE gl.Status = 'Y' AND b.Status != 'N' AND b.CancelStatus = 'N' AND gl.dedup_key IN ({$in})
+					ORDER BY b.InsertDate DESC, b.BookingID DESC, gl.GuestListID ASC";
+			} else {
+				continue;
+			}
+			$contacts = array();
+			foreach ($this->db->query($sql, $keys)->result() as $contact) {
+				if (!isset($contacts[$contact->dedup_key])) { $contacts[$contact->dedup_key] = $contact; }
+			}
+			// The Guest List also includes booking leaders with no guest_list row.
+			$missing = array_values(array_diff($keys, array_keys($contacts)));
+			if ($type === 'Guest List' && !empty($missing)) {
+				$in = implode(',', array_fill(0, count($missing), '?'));
+				$key = "RIGHT(REGEXP_REPLACE(COALESCE(b.Mobile, c.phone_number), '[^0-9]', ''), 9)";
+				$sql = "SELECT {$key} AS dedup_key, COALESCE(b.Mobile, c.phone_number) AS ContactNum,
+					cc.CountryCode AS CallingCode, a.Name AS SalesPerson
+					FROM booking b LEFT JOIN customer c ON c.CustomerID = b.CustomerID
+					LEFT JOIN country_code cc ON cc.CountryCodeID = b.CountryCodeID
+					LEFT JOIN admin a ON a.AdminID = b.SalesAgent
+					WHERE b.Status != 'N' AND b.CancelStatus = 'N' AND {$key} IN ({$in})
+					ORDER BY b.InsertDate DESC, b.BookingID DESC";
+				foreach ($this->db->query($sql, $missing)->result() as $contact) {
+					if (!isset($contacts[$contact->dedup_key])) { $contacts[$contact->dedup_key] = $contact; }
+				}
+			}
+			foreach ($rows as $row) {
+				if ((string) $row->source_type !== $type || !isset($contacts[$row->dedup_key])) { continue; }
+				$contact = $contacts[$row->dedup_key];
+				$row->ContactNum = (string) $contact->ContactNum;
+				$row->CallingCode = (string) $contact->CallingCode;
+				$row->SalesPerson = (string) $contact->SalesPerson;
+			}
+		}
+	}
+
 	/** Decode the stored JSON columns back onto the row object in place. */
 	private function decode_row($row)
 	{
@@ -166,6 +243,8 @@ class Customer_Analysis_Model extends CI_Model
 		$row->profile = customer_analysis_normalize_profile(is_array($prof) ? $prof : array());
 		$row->travel_assessment = isset($prof['travel_assessment']) && is_array($prof['travel_assessment'])
 			? $prof['travel_assessment'] : null;
+
+		$row->booking_completion = customer_analysis_normalize_booking_completion(isset($prof['booking_completion']) ? $prof['booking_completion'] : null);
 
 		// Recommended tours (real products the AI matched to this customer).
 		$rt = isset($row->recommended_tours) ? json_decode((string) $row->recommended_tours, true) : array();

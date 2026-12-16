@@ -28,9 +28,54 @@ other staff access through **Navigation Access**. Run the SQL patches before run
 	- Contacts recent x days sync: `php index.php Cron syncGhlContacts` | Sync full `php index.php Cron syncGhlContacts --full`. On default is 3 days, but can be changed in the .env file. 3 days is enough just to conver any missed data. 
 	- Conversations recent x days sync: `php index.php Cron syncGhlConversations` | Sync full `php index.php Cron syncGhlConversations --full`. On default is 3 days, but can be changed in the .env file. Currently set as 5 days to check all the updates. 
 	- Messages recent x days sync: `php index.php Cron syncGhlMessages` | Sync full `php index.php Cron syncGhlMessages --full`. On default is 3 days, but can be changed in the .env file.  Currently set as 5 days to check all the updates. 
-	- Combined hourly GHL module cron: `php index.php Cron syncGhlModules`
-		- At minute 10: sync users, contacts, conversations, and messages.
-		- At minute 40: process leads, lead conversions, and lead ownership.
+	- Combined GHL module cron (every 10 minutes): `php index.php Cron syncGhlModules`
+		- At minutes 00, 20, 40: sync users, contacts, conversations, and messages.
+		- At minutes 10, 30, 50: process leads, lead conversions, and lead ownership.
+
+### Nightly customer analysis (00:00 MYT)
+
+The existing `Cron syncGhlModules` invocation at midnight now launches
+`Customer_Analysis_Job run` in a separate CLI process **after** GHL sync finishes.
+Keep that scheduler on the Asia/Kuala_Lumpur timezone and include its `:00` slot.
+No new database migration is needed for this job.
+
+- Select customers with messages from the previous calendar day or newly uploaded
+  chat exports. Deduplicate by customer key.
+- Review other customers whose latest successful classification is Hot as well.
+  Hot customers qualify when they have any chat within the last **five completed
+  calendar days**. Customers with no chat in that window are skipped; their status
+  is not guessed.
+- For **every selected customer, analyse the full conversation** as context,
+  excluding messages from the current day. The one-day/five-day windows select
+  customers; they do not truncate the transcript. This preserves booking/payment context
+  when detecting Completed status or a later new enquiry.
+- Save a new analysis and keep preference/expectation history. Errors are logged
+  per customer and do not overwrite successful analyses or stop other customers.
+- An advisory database lock prevents overlapping workers. A saved day/snapshot
+  checkpoint prevents duplicate AI calls on retries, including Hot-to-Warm changes.
+  A newer manual analysis is not overwritten by an older nightly snapshot.
+- Logs: `application/logs/customer_analysis_nightly.log`. The final JSON line gives
+  candidate, analysed, skipped and failed totals. A dry run calls no AI and saves
+  no analyses. Uploaded export files must be readable on the worker host.
+
+Inspect the candidates first or retry a completed calendar day:
+
+```sh
+php index.php Customer_Analysis_Job run --dry-run
+php index.php Customer_Analysis_Job run 2026-12-12 --dry-run
+php index.php Customer_Analysis_Job run
+```
+
+If background `exec` is unavailable, schedule the standalone worker instead:
+
+```cron
+0 0 * * * /usr/bin/php /path/to/holidaygogogo-codeigniter/index.php Customer_Analysis_Job run >> /path/to/holidaygogogo-codeigniter/application/logs/customer_analysis_nightly.log 2>&1
+```
+
+Use the existing midnight launch **or** this standalone entry. The host scheduler
+must use MYT; midnight MYT is 16:00 UTC on the previous day. Do not run this worker
+through a public URL. It reads stored chat and calls the configured AI service;
+it does not send messages to customers.
 
 5. Process the GoHighLevel data and create leads 
 	- Process leads from synced GHL messages: `php index.php Cron process_ghl_leads`

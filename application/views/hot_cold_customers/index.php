@@ -4,7 +4,7 @@
  * latest AI chat analysis.
  */
 if ( ! function_exists('hcc_render_list')) {
-function hcc_render_list($rows, $kind, $filtered = false)
+function hcc_render_list($rows, $kind, $filtered = false, $msg_log_phones = array(), $msg_log_contacts = array())
 {
     if (empty($rows)) {
         $sub = $filtered
@@ -20,8 +20,10 @@ function hcc_render_list($rows, $kind, $filtered = false)
             <thead>
                 <tr class="text-uppercase text-muted" style="font-size:11px;">
                     <th style="min-width:160px;">Customer</th>
+                    <th style="min-width:170px;">Contact Number</th>
+                    <th style="min-width:130px;">Sales Person</th>
                     <th style="min-width:110px;">Type</th>
-                    <th style="min-width:260px;">Why <?php echo htmlspecialchars(ucfirst($kind)); ?></th>
+                    <th style="min-width:290px;">T.R.A.V.E.L</th>
                     <th style="min-width:110px;">Analysed</th>
                     <?php if ($can_view_profile) { ?>
                         <th class="text-right" style="min-width:110px;">Action</th>
@@ -33,12 +35,18 @@ function hcc_render_list($rows, $kind, $filtered = false)
                     $name = trim((string) $r->guest_name) !== '' ? $r->guest_name : '(unnamed)';
                     $type = trim((string) $r->source_type);
                     $details = json_decode((string) $r->details_json, true);
-                    $has_travel = is_array($details) && ! empty($details['travel_assessment']);
+                    $travel = is_array($details) && isset($details['travel_assessment']['criteria']) && is_array($details['travel_assessment']['criteria'])
+                        ? $details['travel_assessment']['criteria'] : array();
+                    $phone = guest_contact_wa_digits($r->CallingCode, $r->ContactNum);
+                    $contact_display = guest_contact_format_display($r->CallingCode, $r->ContactNum);
+                    $has_log = ($phone !== '' && !empty($msg_log_phones[$phone]))
+                        || ($phone === '' && !empty($msg_log_contacts[$r->dedup_key]));
                     // show_approach=1 is what reveals the "How to Approach" + "Recommended
                     // Tours" blocks on the profile — only the Hot/Cold page sets it, so the
                     // normal listing entry stays a plain character profile.
                     $profile_url = base_url('Customer_Analysis?dedup_key=') . urlencode($r->dedup_key)
                         . '&name=' . urlencode((string) $r->guest_name)
+                        . '&phone=' . urlencode($phone)
                         . ($type !== '' ? '&source_type=' . urlencode($type) : '')
                         . '&show_approach=1';
                 ?>
@@ -46,6 +54,19 @@ function hcc_render_list($rows, $kind, $filtered = false)
                         <td>
                             <span class="font-weight-bolder text-dark-75" style="font-size:13px;"><?php echo htmlspecialchars($name); ?></span>
                         </td>
+                        <td style="white-space:nowrap;">
+                            <?php if ($phone !== '') { ?>
+                                <a href="https://wa.me/<?php echo htmlspecialchars($phone, ENT_QUOTES); ?>" target="_blank" rel="noopener" style="color:#25D366;">
+                                    <i class="la la-whatsapp"></i> <?php echo htmlspecialchars($contact_display); ?>
+                                </a>
+                            <?php } else { ?><span class="text-muted">—</span><?php } ?>
+                            <?php if ($has_log) { ?>
+                                <button type="button" class="btn btn-icon btn-light-success btn-xs js-msg-log ml-1" data-toggle="tooltip" title="View message log" aria-label="View message log" data-phone="<?php echo htmlspecialchars($phone, ENT_QUOTES); ?>" data-dedup-key="<?php echo htmlspecialchars($r->dedup_key, ENT_QUOTES); ?>" data-name="<?php echo htmlspecialchars($name, ENT_QUOTES); ?>">
+                                    <i class="la la-comments" aria-hidden="true"></i>
+                                </button>
+                            <?php } ?>
+                        </td>
+                        <td class="text-dark-75" style="font-size:12px;"><?php echo htmlspecialchars($r->SalesPerson !== '' ? $r->SalesPerson : '—'); ?></td>
                         <td>
                             <?php if ($type !== '') { ?>
                                 <span class="label label-light label-inline font-weight-bold" style="font-size:11px;"><?php echo htmlspecialchars($type); ?></span>
@@ -53,8 +74,22 @@ function hcc_render_list($rows, $kind, $filtered = false)
                                 <span class="text-muted">—</span>
                             <?php } ?>
                         </td>
-                        <td class="text-dark-75" style="font-size:12px;"><?php echo htmlspecialchars($r->temperature_reason ?: '—'); ?>
-                            <?php if ( ! $has_travel) { ?><div class="text-muted mt-1">Legacy classification<?php if ($can_view_profile) { ?> — reassess in profile<?php } ?>.</div><?php } ?>
+                        <td>
+                            <div class="d-flex" style="gap:6px;">
+                                <?php foreach (customer_analysis_travel_criteria() as $key => $label) {
+                                    $criterion = isset($travel[$key]) && is_array($travel[$key]) ? $travel[$key] : array();
+                                    $status = isset($criterion['status']) ? $criterion['status'] : 'unknown';
+                                    if ($status === 'met') { $color = 'success'; $status_label = 'Met'; }
+                                    elseif ($status === 'not_met') { $color = 'danger'; $status_label = 'Not met'; }
+                                    else { $color = 'secondary'; $status_label = 'Unknown'; }
+                                    $evidence = isset($criterion['evidence']) && is_string($criterion['evidence']) ? $criterion['evidence'] : 'Run AI Analysis to assess this criterion.';
+                                    $title = $key . ' — ' . $label . ': ' . $status_label . '. ' . $evidence;
+                                ?>
+                                    <span class="d-inline-flex align-items-center justify-content-center rounded bg-light-<?php echo $color; ?> text-<?php echo $color === 'secondary' ? 'muted' : $color; ?>" style="width:38px; height:38px;" tabindex="0" data-toggle="tooltip" title="<?php echo htmlspecialchars($title, ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars($title, ENT_QUOTES); ?>">
+                                        <strong style="font-size:12px;"><?php echo $key; ?></strong>
+                                    </span>
+                                <?php } ?>
+                            </div>
                         </td>
                         <td class="text-muted" style="font-size:12px;"><?php echo date('d M Y', strtotime($r->created_at)); ?></td>
                         <?php if ($can_view_profile) { ?>
@@ -74,6 +109,7 @@ function hcc_render_list($rows, $kind, $filtered = false)
 $hot_n  = count($hot);
 $warm_n = count($warm);
 $cold_n = count($cold);
+$completed_n = count($completed);
 ?>
 
 <div class="d-flex flex-column-fluid">
@@ -84,7 +120,7 @@ $cold_n = count($cold);
                     <h3 class="card-label" style="color:#6082B6;">
                         <i class="la la-thermometer-half" style="color:#6082B6;"></i>
                         <strong>Hot / Warm / Cold Customers</strong>
-                        <span class="text-dark-50 font-weight-normal ml-2" style="font-size:12px;">T.R.A.V.E.L qualification · Hot: at least 3 criteria · Warm: fewer than 3 with medium purchase intent</span>
+                        <span class="text-dark-50 font-weight-normal ml-2" style="font-size:12px;">T.R.A.V.E.L qualification · Hot: at least 3 criteria · Warm: fewer than 3 with medium purchase intent · Completed: confirmed booking and payment, with no newer enquiry</span>
                     </h3>
                 </div>
             </div>
@@ -145,19 +181,30 @@ $cold_n = count($cold);
                             <span class="label label-light-info label-inline font-weight-bolder ml-2"><?php echo $cold_n; ?></span>
                         </a>
                     </li>
+                    <li class="nav-item">
+                        <a class="nav-link font-weight-bold" data-toggle="tab" href="#hcc_completed" role="tab">
+                            <span class="label label-success label-dot mr-2"></span> Completed
+                            <span class="label label-light-success label-inline font-weight-bolder ml-2"><?php echo $completed_n; ?></span>
+                        </a>
+                    </li>
                 </ul>
                 <div class="tab-content">
                     <div class="tab-pane fade show active" id="hcc_hot" role="tabpanel">
-                        <?php hcc_render_list($hot, 'hot', ($f_q !== '' || $f_type !== '')); ?>
+                        <?php hcc_render_list($hot, 'hot', ($f_q !== '' || $f_type !== ''), $msg_log_phones, $msg_log_contacts); ?>
                     </div>
                     <div class="tab-pane fade" id="hcc_warm" role="tabpanel">
-                        <?php hcc_render_list($warm, 'warm', ($f_q !== '' || $f_type !== '')); ?>
+                        <?php hcc_render_list($warm, 'warm', ($f_q !== '' || $f_type !== ''), $msg_log_phones, $msg_log_contacts); ?>
                     </div>
                     <div class="tab-pane fade" id="hcc_cold" role="tabpanel">
-                        <?php hcc_render_list($cold, 'cold', ($f_q !== '' || $f_type !== '')); ?>
+                        <?php hcc_render_list($cold, 'cold', ($f_q !== '' || $f_type !== ''), $msg_log_phones, $msg_log_contacts); ?>
+                    </div>
+                    <div class="tab-pane fade" id="hcc_completed" role="tabpanel">
+                        <?php hcc_render_list($completed, 'completed', ($f_q !== '' || $f_type !== ''), $msg_log_phones, $msg_log_contacts); ?>
                     </div>
                 </div>
             </div>
         </div>
     </div>
 </div>
+
+<?php $this->load->view('partials/message_log_modal'); ?>

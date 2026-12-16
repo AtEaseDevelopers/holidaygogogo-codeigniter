@@ -32,6 +32,154 @@ class Guest_List extends CI_Controller
 		$this->load->helper('booking_flow');
 	}
 
+    /** Import endpoints return previews; they never write guest rows or retain identity pictures. */
+    private function import_booking($require_lock = true)
+    {
+        $hash = $this->input->get('gl');
+        if (!is_string($hash) || strlen($hash) < 20) throw new RuntimeException('Invalid guest-list link.');
+        $booking = $this->db->select('booking.*, country_code.Country AS ImportDestinationCountry')
+            ->join('category', 'category.CategoryID = booking.Destination', 'left')
+            ->join('country_code', 'country_code.CountryCodeID = category.Country', 'left')
+            ->where('Token', $hash)->get('booking')->row();
+        if (!$booking || $booking->LockStatus !== 'N' ||
+            is_sa_blocked_from_completed_booking($this->session->userdata('level'), $booking->Status, $booking->AfterSalesService) ||
+            (!$this->session->userdata('admin_id') && $booking->AfterSalesService === 'COMPLETE')) {
+            throw new RuntimeException('This guest list is unavailable or locked.');
+        }
+        if ($require_lock) {
+            $lock = $this->Guest_list_lock_model->getByHash($hash);
+            if (!$lock || $this->Guest_list_lock_model->isExpired($lock) ||
+                !$this->Guest_list_lock_model->isSameOwner($lock, $this->input->post('lock_token'), $this->session->userdata('admin_id') ?: null)) {
+                throw new RuntimeException('Your editing session expired. Reload the guest list before importing.');
+            }
+        }
+        return $booking;
+    }
+
+    private function import_excel_columns($booking)
+    {
+        return GuestImportService::excelColumns(
+            isset($booking->TravelInsuranceStatus) && $booking->TravelInsuranceStatus === 'Y',
+            !empty($booking->ImportDestinationCountry) && strtoupper($booking->ImportDestinationCountry) !== 'MALAYSIA'
+        );
+    }
+
+    public function import_template()
+    {
+        try {
+            $booking = $this->import_booking(false);
+            $this->load->library('GuestImportService');
+            $columns = $this->import_excel_columns($booking);
+            $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            $sheet = $book->getActiveSheet(); $sheet->setTitle('Guests');
+            $sheet->fromArray(array_values($columns), null, 'A1');
+            $lastColumn = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($columns));
+            $sheet->freezePane('A2');
+            $sheet->getStyle('A1:'.$lastColumn.'1')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+            $sheet->getStyle('A1:'.$lastColumn.'1')->getFill()->setFillType('solid')->getStartColor()->setRGB('6082B6');
+            $sheet->getStyle('A2:'.$lastColumn.'501')->getNumberFormat()->setFormatCode('@');
+            for ($c = 1; $c <= count($columns); $c++) $sheet->getColumnDimensionByColumn($c)->setWidth(27);
+            $example = $book->createSheet(); $example->setTitle('Examples');
+            $example->fromArray(array_values($columns), null, 'A1');
+            $samples = array(
+                array('first_name' => 'Mohd Ali Ahmad', 'last_name' => 'Bin Mohd Abu', 'gender' => 'M', 'date_of_birth' => '15/08/1990',
+                    'nationality' => 'MALAYSIA', 'identification_number' => '900815-01-1235', 'phone_country' => '+60', 'mobile' => '123456789',
+                    'email' => 'ali@example.com', 'employment' => 'EMPLOYED', 'address' => '12 Jalan Contoh', 'postcode' => '00100',
+                    'city' => 'Kuala Lumpur', 'state' => 'Kuala Lumpur', 'country' => 'MALAYSIA',
+                    'passport_number' => 'A12345678', 'passport_issue_date' => '01/01/2025', 'passport_expiry_date' => '01/01/2030'),
+                array('first_name' => 'Alice Su Ye', 'last_name' => 'Lim', 'gender' => 'F', 'date_of_birth' => '20/05/1995',
+                    'nationality' => 'MALAYSIA', 'identification_number' => '950520-10-1234', 'phone_country' => '+60', 'mobile' => '198765432',
+                    'email' => 'alice@example.com', 'employment' => 'STUDENT', 'address' => '8 Jalan Example', 'postcode' => '43000',
+                    'city' => 'Kajang', 'state' => 'Selangor', 'country' => 'MALAYSIA',
+                    'passport_number' => 'A87654321', 'passport_issue_date' => '01/02/2025', 'passport_expiry_date' => '01/02/2030')
+            );
+            foreach ($samples as $i => $sample) {
+                $c = 1;
+                foreach ($columns as $field => $label) {
+                    $example->setCellValueExplicitByColumnAndRow($c, $i + 2, $sample[$field], \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                    $value = $field === 'gender' ? ($sample[$field] === 'M' ? 'MALE' : 'FEMALE') : $sample[$field];
+                    $sheet->setCellValueExplicitByColumnAndRow($c++, $i + 2, $value, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                }
+            }
+            $sheet->getStyle('A2:'.$lastColumn.'3')->getFill()->setFillType('solid')->getStartColor()->setRGB('FFF2CC');
+            $example->getStyle('A1:'.$lastColumn.'1')->applyFromArray($sheet->getStyle('A1:'.$lastColumn.'1')->exportArray());
+            $example->freezePane('A2');
+            for ($c = 1; $c <= count($columns); $c++) $example->getColumnDimensionByColumn($c)->setWidth(27);
+            $help = $book->createSheet(); $help->setTitle('Instructions');
+            $help->fromArray(array(array('Guest list import instructions'),
+                array('Fill the Guests sheet, one guest per row; leave headers unchanged. Maximum 500 rows.'),
+                array('Guests rows 2 and 3 contain fictional sample data (yellow). Replace or delete these sample rows before importing.'),
+                array('Columns follow the guest form. Room Assignment is managed by the booking; passport copies are uploaded on the form.'),
+                array('Choose Gender and Nationality from the dropdowns. Date Of Birth accepts dates from 01/01/1900 through today (DD/MM/YYYY).'),
+                array('Mobile Country Code: +60 for Malaysia. Mobile: local number without the country code. Keep numbers as text.'),
+                array('Split first/last names according to the guest-list name guidelines. Insurance fields appear only when insurance is included.'),
+                array('Passport columns appear for overseas trips. Complete any nationality-specific passport fields on the form.'),
+                array('Calendar pop-ups depend on your Excel version. Only Guests is imported. Applying replaces all details in the selected slots.')), null, 'A1');
+            $help->getColumnDimension('A')->setWidth(110);
+            $help->getStyle('A1:A9')->getAlignment()->setWrapText(true);
+            foreach (range(1, 9) as $r) $help->getRowDimension($r)->setRowHeight(32);
+            GuestImportService::addTemplateControls($book, $columns, $this->Guest_List_Model->Read_Country_Codes());
+            $book->setActiveSheetIndex(0);
+            $this->output->set_header('Cache-Control: no-store');
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="guest-list-import-template.xlsx"');
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output');
+            $book->disconnectWorksheets();
+        } catch (RuntimeException $e) { show_error(htmlspecialchars($e->getMessage()), 403); }
+    }
+
+    public function import_preview()
+    {
+        $status = 200;
+        try {
+            if ($this->input->method() !== 'post') throw new RuntimeException('Upload a file to import.');
+            $booking = $this->import_booking();
+            $this->load->helper('utils');
+            $this->load->library('GuestImportService');
+            $file = isset($_FILES['import_file']) ? $_FILES['import_file'] : null;
+            if (!$file || $file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) throw new RuntimeException('Upload failed. Check the server upload size limit.');
+            if ($file['size'] > 20 * 1024 * 1024) throw new RuntimeException('Maximum upload size is 20 MB.');
+            $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+            if ($ext === 'xlsx') {
+                $result = array('rows' => $this->guestimportservice->spreadsheet($file['tmp_name'], $this->import_excel_columns($booking)));
+            } elseif ($ext === 'pdf') {
+                $bytes = file_get_contents($file['tmp_name']);
+                $count = $this->guestimportservice->pdfPages($bytes);
+                $index = $this->input->post('image_index');
+                if ($index === null) {
+                    $entries = array();
+                    for ($page = 1; $page <= $count; $page++) $entries[] = array('index' => $page, 'name' => basename($file['name']).' - page '.$page);
+                    $result = array('images' => $entries);
+                } else {
+                    if (!ctype_digit((string) $index)) throw new RuntimeException('Invalid PDF page selection.');
+                    $row = $this->guestimportservice->pdfPage($bytes, (int) $index);
+                    $row['source'] = basename($file['name']).' - page '.(int) $index;
+                    $result = array('rows' => array($row));
+                }
+            } elseif (in_array($ext, array('jpg', 'jpeg', 'png', 'webp'), true)) {
+                $row = $this->guestimportservice->image(file_get_contents($file['tmp_name']));
+                $row['source'] = basename($file['name']);
+                $result = array('rows' => array($row));
+            } else throw new RuntimeException('Upload an XLSX workbook, PDF, JPG, PNG or WebP file.');
+            if (isset($result['rows'])) {
+                // Use the booking form's fields and labels for every import source.
+                $columns = $this->import_excel_columns($booking);
+                foreach ($result['rows'] as &$previewRow) {
+                    $previewRow['columns'] = $columns;
+                    $previewRow['fields'] = array_intersect_key($previewRow['fields'], $columns);
+                }
+                unset($previewRow);
+            }
+            $result['status'] = 'ok';
+        } catch (RuntimeException $e) {
+            $status = 422; $result = array('status' => 'error', 'message' => $e->getMessage());
+        } catch (Throwable $e) {
+            $status = 500; $result = array('status' => 'error', 'message' => 'Import failed. Check server configuration or try a smaller file.');
+            log_message('error', 'Guest import failed: ' . get_class($e));
+        }
+        $this->output->set_status_header($status)->set_header('Cache-Control: no-store')->set_content_type('application/json')->set_output(json_encode($result));
+    }
+
 	function index()
 	{
 		if($this->input->post()) {
