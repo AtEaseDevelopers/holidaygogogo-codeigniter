@@ -103,6 +103,50 @@ function ca_render_analysis($a, $expanded, $show_approach, $can_edit_profile, $h
                         <div><?php echo htmlspecialchars($a->booking_completion['evidence']); ?></div>
                     </div>
                 <?php } ?>
+                <?php // Approach message: Hot/Cold-entry only (sales follow-up flow).
+                if ($show_approach) { ?>
+                <div class="mb-5">
+                <?php
+                $rec       = isset($a->recommendation) && is_array($a->recommendation) ? $a->recommendation : array();
+                $intro     = isset($rec['intro']) ? trim((string) $rec['intro']) : '';
+                $has_structured_message = $intro !== '' || !empty($rec['options']) || !empty($rec['decision_guide']) || !empty($rec['follow_up']);
+                // Keep the short approach message. Detailed comparisons and selection
+                // guidance are omitted from both the page and its copyable message.
+                $approach  = $has_structured_message ? $intro : (isset($a->approach_suggestion) ? trim((string) $a->approach_suggestion) : '');
+                // Saved messages also get a greeting without needing a new analysis.
+                if ($approach !== '' && !preg_match('/^(?:hi|hello|hey|dear|good\s+(?:morning|afternoon|evening|day)|salam|assalamualaikum|selamat\s+(?:pagi|petang|malam))\b/iu', $approach)) {
+                    $approach = 'Hi! ' . $approach;
+                }
+                $tc_notes  = isset($rec['tc_notes']) && is_array($rec['tc_notes']) ? $rec['tc_notes'] : array();
+                if ($approach !== '') { ?>
+                    <div class="js-ca-approach">
+                        <div class="d-flex align-items-center justify-content-between mb-3">
+                            <span class="font-weight-bolder text-dark"><i class="la la-comments-o mr-1 text-primary"></i>How to Approach This Customer</span>
+                            <button type="button" class="btn btn-sm btn-light-primary font-weight-bold js-ca-copy-approach" data-toggle="tooltip" title="Copy the ready-to-send message">
+                                <i class="la la-copy"></i> Copy message
+                            </button>
+                        </div>
+                        <textarea class="js-ca-approach-text" readonly style="position:absolute; left:-9999px; top:0; opacity:0;"><?php echo htmlspecialchars($approach); ?></textarea>
+                        <div class="text-dark-75" style="font-size:13px; line-height:1.7; white-space:pre-wrap;"><?php echo htmlspecialchars($approach); ?></div>
+                    </div>
+                <?php } ?>
+                <?php if (!empty($tc_notes)) { ?>
+                    <div class="d-flex align-items-start border rounded p-4 mt-3 mb-0 text-dark-75">
+                        <div class="mr-3 text-muted"><i class="la la-info-circle icon-lg" aria-hidden="true"></i></div>
+                        <div style="font-size:12px; line-height:1.6;">
+                            <span class="font-weight-bolder text-dark">Notes for you (do not send to the customer):</span>
+                            <ul class="mb-0 mt-1 pl-4">
+                                <?php foreach ($tc_notes as $note) {
+                                    $note = (string) $note;
+                                    $is_closing_hint = strpos($note, 'Close:') === 0;
+                                ?><li><?php if ($is_closing_hint) { ?><strong>Close:</strong> <?php echo htmlspecialchars(trim(substr($note, 6))); ?><?php } else { echo htmlspecialchars($note); } ?></li><?php } ?>
+                            </ul>
+                        </div>
+                    </div>
+                <?php } ?>
+
+                </div>
+                <?php } // end show_approach ?>
                 <?php if (!empty($a->travel_assessment)) {
                     $ta = $a->travel_assessment;
                     $unknown = array();
@@ -127,7 +171,7 @@ function ca_render_analysis($a, $expanded, $show_approach, $can_edit_profile, $h
                             ?>
                                 <div class="ca-travel-card ca-travel-<?php echo $status; ?>">
                                     <div class="ca-travel-card-heading"><span class="ca-travel-letter"><?php echo $key; ?></span><strong><?php echo htmlspecialchars($label); ?></strong><span class="ca-travel-status" data-toggle="tooltip" title="<?php echo $status_label; ?>" role="img" aria-label="<?php echo $status_label; ?>"><i class="la la-<?php echo $status_icon; ?>" aria-hidden="true"></i></span></div>
-                                    <p class="ca-travel-main"><?php echo htmlspecialchars(ca_travel_preview($short)); ?></p>
+                                    <p class="ca-travel-main"><?php echo nl2br(htmlspecialchars($short)); ?></p>
                                 </div>
                             <?php } ?>
                         </div>
@@ -136,7 +180,7 @@ function ca_render_analysis($a, $expanded, $show_approach, $can_edit_profile, $h
                             $intent_summary = !empty($intent['summary']) && is_string($intent['summary']) ? $intent['summary'] : $intent['evidence'];
                         ?>
                             <div class="ca-travel-intent"><div class="ca-travel-intent-heading"><strong>Purchase intent</strong><span class="label label-light-primary label-inline font-weight-bold"><?php echo htmlspecialchars(ucfirst($intent['level'])); ?></span></div>
-                                <p class="ca-travel-main"><?php echo htmlspecialchars(ca_travel_preview($intent_summary, 160)); ?></p>
+                                <p class="ca-travel-main"><?php echo nl2br(htmlspecialchars($intent_summary)); ?></p>
                             </div>
                         <?php } ?>
                     </section>
@@ -228,50 +272,6 @@ function ca_render_analysis($a, $expanded, $show_approach, $can_edit_profile, $h
                 echo $chip('Budget Signals', $si['budget_signals']);
                 echo $chip('Objections / Concerns', $si['objections']);
                 } ?>
-
-                <?php // Approach message: Hot/Cold-entry only (sales follow-up flow).
-                if ($show_approach) { ?>
-                <?php
-                $rec       = isset($a->recommendation) && is_array($a->recommendation) ? $a->recommendation : array();
-                $intro     = isset($rec['intro']) ? trim((string) $rec['intro']) : '';
-                $has_structured_message = $intro !== '' || !empty($rec['options']) || !empty($rec['decision_guide']) || !empty($rec['follow_up']);
-                // Keep the short approach message. Detailed comparisons and selection
-                // guidance are omitted from both the page and its copyable message.
-                $approach  = $has_structured_message ? $intro : (isset($a->approach_suggestion) ? trim((string) $a->approach_suggestion) : '');
-                // Saved messages also get a greeting without needing a new analysis.
-                if ($approach !== '' && !preg_match('/^(?:hi|hello|hey|dear|good\s+(?:morning|afternoon|evening|day)|salam|assalamualaikum|selamat\s+(?:pagi|petang|malam))\b/iu', $approach)) {
-                    $approach = 'Hi! ' . $approach;
-                }
-                $tc_notes  = isset($rec['tc_notes']) && is_array($rec['tc_notes']) ? $rec['tc_notes'] : array();
-                if ($approach !== '') { ?>
-                    <div class="separator separator-dashed my-4"></div>
-                    <div class="js-ca-approach">
-                        <div class="d-flex align-items-center justify-content-between mb-3">
-                            <span class="font-weight-bolder text-dark"><i class="la la-comments-o mr-1 text-primary"></i>How to Approach This Customer</span>
-                            <button type="button" class="btn btn-sm btn-light-primary font-weight-bold js-ca-copy-approach" data-toggle="tooltip" title="Copy the ready-to-send message">
-                                <i class="la la-copy"></i> Copy message
-                            </button>
-                        </div>
-                        <textarea class="js-ca-approach-text" readonly style="position:absolute; left:-9999px; top:0; opacity:0;"><?php echo htmlspecialchars($approach); ?></textarea>
-                        <div class="text-dark-75" style="font-size:13px; line-height:1.7; white-space:pre-wrap;"><?php echo htmlspecialchars($approach); ?></div>
-                    </div>
-                <?php } ?>
-                <?php if (!empty($tc_notes)) { ?>
-                    <div class="d-flex align-items-start border rounded p-4 mt-3 mb-0 text-dark-75">
-                        <div class="mr-3 text-muted"><i class="la la-info-circle icon-lg" aria-hidden="true"></i></div>
-                        <div style="font-size:12px; line-height:1.6;">
-                            <span class="font-weight-bolder text-dark">Notes for you (do not send to the customer):</span>
-                            <ul class="mb-0 mt-1 pl-4">
-                                <?php foreach ($tc_notes as $note) {
-                                    $note = (string) $note;
-                                    $is_closing_hint = strpos($note, 'Close:') === 0;
-                                ?><li><?php if ($is_closing_hint) { ?><strong>Close:</strong> <?php echo htmlspecialchars(trim(substr($note, 6))); ?><?php } else { echo htmlspecialchars($note); } ?></li><?php } ?>
-                            </ul>
-                        </div>
-                    </div>
-                <?php } ?>
-
-                <?php } // end show_approach ?>
             <?php } ?>
         </div>
     </div>
