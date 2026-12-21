@@ -1512,7 +1512,7 @@
 			}
 
             // Imports only populate this form; existing save/validation remains authoritative.
-            var importBusy = false;
+            var importBusy = false, importPending = false;
             var importFields = {
                 first_name: 'name', last_name: 'last-name', gender: 'gender', date_of_birth: 'date_of_birth',
                 nationality: 'nationality', identification_number: 'identification_number', passport_number: 'passport_number',
@@ -1591,13 +1591,14 @@
                 if (autoSaveInFlight) { $('#guest-import-status').text('A save is in progress. Try importing again when it finishes.'); return; }
                 if (!rows.length) { $('#guest-import-status').text('The workbook contains no guests.'); return; }
                 if (rows.length > slots.length) { $('#guest-import-status').text('Increase the booking guest count before importing the full list. No guests have been changed.'); return; }
-                if (!window.confirm('Replace the entire guest list with ' + rows.length + ' guest(s) from this Excel file?\n\nAll existing guest details, including passport photos, will be replaced. Omitted guests and blank fields will be cleared. Please ensure the Excel includes every guest with their latest information.')) {
+                if (!window.confirm('Replace the entire guest list with ' + rows.length + ' guest(s) from this Excel file?\n\nAll existing guest details, including passport photos, will be replaced. Omitted guests and blank fields will be cleared. Please ensure the Excel includes every guest with their latest information. Changes are saved only when you click Update Guest List.')) {
                     $('#guest-import-status').text('Import cancelled. The guest list has not been changed.');
                     return;
                 }
                 if (!isLockGranted || autoSaveInFlight) { $('#guest-import-status').text('Your editing session changed. Try importing again.'); return; }
                 var selections = rows.map(function(row, i) { return {id: slots[i].id, fields: Object.assign({}, row.fields)}; });
                 var unknown = [];
+                importPending = true;
                 importSlots().forEach(function(slot) { clearImportedGuestSlot(slot.id); Set_Required_Field(slot.id); });
                 selections.forEach(function(row) {
                     if (!row.fields.phone_country) row.fields.phone_country = '+60';
@@ -1614,15 +1615,7 @@
                     });
                     Set_Required_Field(row.id); updatePhoneFromSelect(row.id);
                 });
-                $('#guest-import-status').text('Saving imported guest list…');
-                await new Promise(function(resolve) {
-                    performAutoSave(function(saved) {
-                        $('#guest-import-status').text(saved
-                            ? selections.length + ' guest(s) imported and saved. Omitted guests were cleared. Complete missing information and upload passport photos manually in the guest list.' + (unknown.length ? ' Unmatched selections (enter manually): ' + unknown.join('; ') : '')
-                            : 'The imported list is in the form but could not be saved. Keep this page open and import the Excel again once your editing session and connection are active.');
-                        resolve();
-                    });
-                });
+                $('#guest-import-status').text(selections.length + ' guest(s) loaded into the form. Changes have not been saved. Review the details, then click Update Guest List to save.' + (unknown.length ? ' Unmatched selections (enter manually): ' + unknown.join('; ') : ''));
             }
 
 
@@ -1636,7 +1629,7 @@
 			// + reload flow still runs even if the save fails.
 			var autoSaveInFlight = false;
 			function performAutoSave(onDone) {
-				if (autoSaveInFlight) {
+				if (importPending || autoSaveInFlight) {
 					if (onDone) onDone(false);
 					return;
 				}
@@ -1672,6 +1665,11 @@
 			function uploadSinglePassport(fileInput) {
 				var $input = $(fileInput);
 				if (!fileInput.files || fileInput.files.length === 0) return;
+                // Keep passport selections on the imported form until the explicit update.
+                if (importPending) {
+                    $input.next('.custom-file-label').text(fileInput.files[0].name);
+                    return;
+                }
 
 				var uploadCard = fileInput.closest('[id^="guest-"]');
                 var uploadGeneration = uploadCard ? uploadCard.dataset.importGeneration || '0' : '0';

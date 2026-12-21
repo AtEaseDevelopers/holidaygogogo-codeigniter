@@ -956,6 +956,12 @@ class Guest_List extends CI_Controller
 			return;
 		}
 
+        // Imported forms require the explicit Update Guest List submission.
+        if ($this->input->post('import_replaced_guests')) {
+            echo json_encode(array('status' => 'skipped', 'message' => 'Imported changes must be saved using Update Guest List.'));
+            return;
+        }
+
 		$truncation_error = $this->detect_truncated_post();
 		if ($truncation_error !== null) {
 			log_message('error', 'Guest_List auto_save truncated: ' . $truncation_error);
@@ -1010,10 +1016,6 @@ class Guest_List extends CI_Controller
 				}
 			}
 
-            if (is_array($this->input->post('import_replaced_guests')) && $this->input->post('import_replaced_guests')) {
-                // An import is a draft until the user completes and submits the guest list.
-                $this->Booking_Model->update_by_id($booking_id, array('is_submitted' => 0));
-            }
 			echo json_encode(array('status' => 'ok'));
 		} catch (Exception $e) {
 			log_message('error', 'Guest_List auto_save failed: ' . $e->getMessage());
