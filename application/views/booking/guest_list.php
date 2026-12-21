@@ -330,6 +330,8 @@
 				</div>
 				<!-- End Name Formatting Guidelines -->
 
+                <?php $this->load->view('booking/guest_import'); ?>
+
 	                <form id="form" action="<?php if($_SERVER['SERVER_NAME'] != 'gl.holidaygogogo.com') { echo base_url('Guest_List?gl=') . $this->input->get('gl'); } else { echo 'https://gl.holidaygogogo.com/?gl=' . $this->input->get('gl'); } ?>" method="post" enctype="multipart/form-data" novalidate>
 					<?php if ($this->session->flashdata('error')) : ?>
 						<div class="alert alert-danger" role="alert" style="margin: 16px;">
@@ -659,7 +661,18 @@
 													</div>
 												</div>
 											</div>
-										<?php } ?>
+										<?php } else { ?>
+                                            <?php // Keep optional Excel insurance values in the save payload when insurance is not selected. ?>
+                                            <?php foreach (array('employment' => array('employments', 'Employment'), 'address' => array('addresses', 'Address'), 'postcode' => array('postcodes', 'Postcode'), 'city' => array('cities', 'City'), 'state' => array('states', 'State')) as $field => $mapping) { ?>
+                                                <input type="hidden" name="<?php echo $mapping[0]; ?>[]" id="<?php echo $field . '-' . $guest->GuestListID; ?>" value="<?php echo htmlspecialchars($guest->{$mapping[1]} ?? '', ENT_QUOTES); ?>">
+                                            <?php } ?>
+                                            <select hidden name="countries[]" id="<?php echo 'country-' . $guest->GuestListID; ?>">
+                                                <option value="">--SELECT COUNTRY--</option>
+                                                <?php foreach ($country_codes as $country) { ?>
+                                                    <option value="<?php echo $country->CountryCodeID; ?>" <?php if ($guest->Country == $country->CountryCodeID) echo 'selected'; ?>><?php echo htmlspecialchars($country->Country, ENT_QUOTES); ?></option>
+                                                <?php } ?>
+                                            </select>
+                                        <?php } ?>
 									</div>
 								</div>
 							</div>
@@ -1140,6 +1153,7 @@
 							return;
 						}
 						$.each(array, function(key, value) {
+                            if (document.getElementById('import-replaced-' + value.GuestListID)) return;
 							if(value.Guest != null && $(`#name-${value.GuestListID}`).val() == '') {
 								$(`#name-${value.GuestListID}`).val(value.Guest);
 							}
@@ -1497,6 +1511,121 @@
 				});
 			}
 
+            // Imports only populate this form; existing save/validation remains authoritative.
+            var importBusy = false;
+            var importFields = {
+                first_name: 'name', last_name: 'last-name', gender: 'gender', date_of_birth: 'date_of_birth',
+                nationality: 'nationality', identification_number: 'identification_number', passport_number: 'passport_number',
+                passport_issue_date: 'passport_issue_date', passport_expiry_date: 'passport_expiry_date',
+                mobile: 'mobile', phone_country: 'country_code', email: 'email', address: 'address',
+                postcode: 'postcode', city: 'city', state: 'state', country: 'country', employment: 'employment'
+            };
+            function importSlots() {
+                return $('input[name="guests[]"]').map(function(i) {
+                    var id = this.value;
+                    return {id: id, label: 'Guest ' + (i + 1) + ' (' + $('#type-' + id).val() + ') ' +
+                        ($('#name-' + id).val() || '') + ' ' + ($('#last-name-' + id).val() || ''),
+                        empty: !$.trim($('#name-' + id).val()) && !$.trim($('#last-name-' + id).val())};
+                }).get();
+            }
+            async function requestImport(file) {
+                if (!isLockGranted) throw new Error('Your editing session expired. Reload before importing.');
+                var data = new FormData(); data.append('import_file', file); data.append('lock_token', lockToken || '');
+                <?php if ($this->config->item('csrf_protection')) : ?>
+                data.append(<?php echo json_encode($this->security->get_csrf_token_name()); ?>, <?php echo json_encode($this->security->get_csrf_hash()); ?>);
+                <?php endif; ?>
+                try {
+                    return await $.ajax({url: <?php echo json_encode(base_url('Guest_List/import_preview?gl=') . rawurlencode($this->input->get('gl'))); ?>,
+                        type: 'POST', data: data, processData: false, contentType: false, dataType: 'json', timeout: 100000});
+                } catch (xhr) { throw new Error(xhr.responseJSON && xhr.responseJSON.message || 'Import request failed. Check your connection and upload size.'); }
+            }
+            $('#guest-import-read').on('click', async function() {
+                if (importBusy) return;
+                var file = document.getElementById('guest-import-file-1').files[0];
+                if (!file) { $('#guest-import-status').text('Choose an Excel workbook first.'); return; }
+                if (file.size > 20 * 1024 * 1024 || !/\.xlsx$/i.test(file.name)) { $('#guest-import-status').text('Use an XLSX workbook, up to 20 MB.'); return; }
+                if (!isLockGranted) { $('#guest-import-status').text('Wait for the editing lock, or reload if your session expired.'); return; }
+                importBusy = true;
+                $('#guest-import-read, .guest-import-file').prop('disabled', true);
+                $('#guest-import-errors').empty();
+                $('#guest-import-status').text('Reading ' + file.name + '…');
+                try {
+                    var result = await requestImport(file);
+                    await replaceImportedGuestList(result.rows || []);
+                } catch (error) {
+                    $('#guest-import-status').text('Import failed. The guest list has not been replaced.');
+                    $('#guest-import-errors').text(error.message);
+                } finally {
+                    importBusy = false;
+                    $('#guest-import-read, .guest-import-file').prop('disabled', !isLockGranted);
+                }
+            });
+            function clearImportedGuestSlot(id) {
+                var card = document.getElementById('guest-' + id);
+                if (!card) return;
+                card.dataset.importGeneration = String(Number(card.dataset.importGeneration || 0) + 1);
+                card.querySelectorAll('input[name], select[name], textarea[name]').forEach(function(input) {
+                    if (input.name === 'guests[]' || input.classList.contains('room-assignment-readonly')) return;
+                    if (input.tagName === 'SELECT') {
+                        var blank = Array.from(input.options).find(function(option) { return option.value === ''; });
+                        if (!blank) { blank = document.createElement('option'); blank.value = ''; blank.text = '--SELECT--'; input.insertBefore(blank, input.firstChild); }
+                        blank.disabled = false;
+                    }
+                    if (input.type === 'checkbox' || input.type === 'radio') input.checked = false;
+                    else input.value = '';
+                    if ($(input).data('datepicker')) $(input).datepicker('update', '');
+                });
+                $(card).find('.custom-file-label').text('Choose file');
+                $(card).find('[onclick^="viewPassportCopy("]').remove();
+                var marker = document.getElementById('import-replaced-' + id);
+                if (!marker) {
+                    marker = document.createElement('input'); marker.type = 'hidden';
+                    marker.id = 'import-replaced-' + id; marker.name = 'import_replaced_guests[' + id + ']';
+                    document.getElementById('form').appendChild(marker);
+                }
+                marker.value = '1';
+            }
+            async function replaceImportedGuestList(rows) {
+                var slots = importSlots();
+                if (!isLockGranted) { $('#guest-import-status').text('Your editing session expired. Reload before importing.'); return; }
+                if (autoSaveInFlight) { $('#guest-import-status').text('A save is in progress. Try importing again when it finishes.'); return; }
+                if (!rows.length) { $('#guest-import-status').text('The workbook contains no guests.'); return; }
+                if (rows.length > slots.length) { $('#guest-import-status').text('Increase the booking guest count before importing the full list. No guests have been changed.'); return; }
+                if (!window.confirm('Replace the entire guest list with ' + rows.length + ' guest(s) from this Excel file?\n\nAll existing guest details, including passport photos, will be replaced. Omitted guests and blank fields will be cleared. Please ensure the Excel includes every guest with their latest information.')) {
+                    $('#guest-import-status').text('Import cancelled. The guest list has not been changed.');
+                    return;
+                }
+                if (!isLockGranted || autoSaveInFlight) { $('#guest-import-status').text('Your editing session changed. Try importing again.'); return; }
+                var selections = rows.map(function(row, i) { return {id: slots[i].id, fields: Object.assign({}, row.fields)}; });
+                var unknown = [];
+                importSlots().forEach(function(slot) { clearImportedGuestSlot(slot.id); Set_Required_Field(slot.id); });
+                selections.forEach(function(row) {
+                    if (!row.fields.phone_country) row.fields.phone_country = '+60';
+                    Object.keys(importFields).forEach(function(field) {
+                        var input = document.getElementById(importFields[field] + '-' + row.id), value = row.fields[field];
+                        if (!input || !value || input.disabled) return;
+                        if (input.tagName === 'SELECT') {
+                            var option = Array.from(input.options).find(function(o) { return !o.disabled && (o.text.trim().toUpperCase() === value.toUpperCase() || (o.getAttribute('data-country') || '').toUpperCase() === value.toUpperCase() || (field === 'phone_country' && String(o.getAttribute('data-code') || '').replace(/^\+/, '') === value.replace(/^\+/, '')) || o.value === value); });
+                            if (!option) { unknown.push(field + ': ' + value); return; }
+                            value = option.value;
+                        }
+                        $(input).val(value);
+                        if (field.indexOf('date') !== -1 && $(input).data('datepicker')) $(input).datepicker('update', value);
+                    });
+                    Set_Required_Field(row.id); updatePhoneFromSelect(row.id);
+                });
+                $('#guest-import-status').text('Saving imported guest list…');
+                await new Promise(function(resolve) {
+                    performAutoSave(function(saved) {
+                        $('#guest-import-status').text(saved
+                            ? selections.length + ' guest(s) imported and saved. Omitted guests were cleared. Complete missing information and upload passport photos manually in the guest list.' + (unknown.length ? ' Unmatched selections (enter manually): ' + unknown.join('; ') : '')
+                            : 'The imported list is in the form but could not be saved. Keep this page open and import the Excel again once your editing session and connection are active.');
+                        resolve();
+                    });
+                });
+            }
+
+
 			// ============================================
 			// Auto-save on timeout
 			// ============================================
@@ -1508,7 +1637,7 @@
 			var autoSaveInFlight = false;
 			function performAutoSave(onDone) {
 				if (autoSaveInFlight) {
-					if (onDone) onDone();
+					if (onDone) onDone(false);
 					return;
 				}
 				autoSaveInFlight = true;
@@ -1523,15 +1652,17 @@
 					+ '&lock_token=' + encodeURIComponent(lockToken || '')
 					+ '&guest_list_hash=' + encodeURIComponent(guestListHash || '');
 
+				var saved = false;
 				$.ajax({
 					url: '<?php echo base_url('Guest_List/auto_save'); ?>',
 					type: 'POST',
 					data: payload,
 					dataType: 'json',
 					timeout: 15000,
+                    success: function(response) { saved = response && response.status === 'ok'; },
 					complete: function() {
 						autoSaveInFlight = false;
-						if (onDone) onDone();
+						if (onDone) onDone(saved);
 					}
 				});
 			}
@@ -1542,6 +1673,8 @@
 				var $input = $(fileInput);
 				if (!fileInput.files || fileInput.files.length === 0) return;
 
+				var uploadCard = fileInput.closest('[id^="guest-"]');
+                var uploadGeneration = uploadCard ? uploadCard.dataset.importGeneration || '0' : '0';
 				var file = fileInput.files[0];
 				var isNew = $input.attr('name') === 'new_passport_copies[]';
 				var slot;
@@ -1573,6 +1706,7 @@
 					contentType: false,
 					dataType: 'json',
 					success: function(response) {
+                        if (uploadCard && (uploadCard.dataset.importGeneration || '0') !== uploadGeneration) return;
 						if (response && response.status === 'ok' && response.filename) {
 							// Stash the returned path in the parallel hidden input so
 							// both auto_save and normal submit see it.
@@ -1608,6 +1742,7 @@
 						}
 					},
 					error: function(xhr) {
+                        if (uploadCard && (uploadCard.dataset.importGeneration || '0') !== uploadGeneration) return;
 						$label.text(originalLabel);
 						console.warn('Passport upload error:', xhr);
 					}

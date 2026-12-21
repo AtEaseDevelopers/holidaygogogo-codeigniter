@@ -58,9 +58,9 @@ class Guest_List extends CI_Controller
 
     private function import_excel_columns($booking)
     {
-        return GuestImportService::excelColumns(
-            isset($booking->TravelInsuranceStatus) && $booking->TravelInsuranceStatus === 'Y',
-            !empty($booking->ImportDestinationCountry) && strtoupper($booking->ImportDestinationCountry) !== 'MALAYSIA'
+        return GuestImportService::bookingColumns(
+            $booking->TravelInsuranceStatus ?? 'N',
+            $booking->ImportDestinationCountry ?? ''
         );
     }
 
@@ -112,12 +112,13 @@ class Guest_List extends CI_Controller
                 array('Columns follow the guest form. Room Assignment is managed by the booking; passport copies are uploaded on the form.'),
                 array('Choose Gender and Nationality from the dropdowns. Date Of Birth accepts dates from 01/01/1900 through today (DD/MM/YYYY).'),
                 array('Mobile Country Code: +60 for Malaysia. Mobile: local number without the country code. Keep numbers as text.'),
-                array('Split first/last names according to the guest-list name guidelines. Insurance fields appear only when insurance is included.'),
-                array('Passport columns appear for overseas trips. Complete any nationality-specific passport fields on the form.'),
-                array('Calendar pop-ups depend on your Excel version. Only Guests is imported. Applying replaces all details in the selected slots.')), null, 'A1');
+                array('Split first/last names according to the guest-list name guidelines. The last six columns are optional travel insurance information: Employment, Address, Postcode, City, State and Country. Leave them blank if unavailable; insured bookings still require completion in the system before final submission.'),
+                array('Malaysians on Malaysia trips do not need passport details. Foreign guests need a passport number; for overseas trips, passport number, issue date, expiry date and a manually uploaded copy are required.'),
+                array('Only Guests is imported. Applying replaces the entire guest list: include every existing guest with their latest details (5 existing + 2 new = all 7 rows). Omitted guests and blank fields are cleared.'),
+                array('Incomplete records can be imported and saved first. Complete missing information in the guest list or upload an updated full Excel list later. Passport photos must be uploaded manually after import.')), null, 'A1');
             $help->getColumnDimension('A')->setWidth(110);
-            $help->getStyle('A1:A9')->getAlignment()->setWrapText(true);
-            foreach (range(1, 9) as $r) $help->getRowDimension($r)->setRowHeight(32);
+            $help->getStyle('A1:A10')->getAlignment()->setWrapText(true);
+            foreach (range(1, 10) as $r) $help->getRowDimension($r)->setRowHeight(32);
             GuestImportService::addTemplateControls($book, $columns, $this->Guest_List_Model->Read_Country_Codes());
             $book->setActiveSheetIndex(0);
             $this->output->set_header('Cache-Control: no-store');
@@ -140,27 +141,8 @@ class Guest_List extends CI_Controller
             if (!$file || $file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) throw new RuntimeException('Upload failed. Check the server upload size limit.');
             if ($file['size'] > 20 * 1024 * 1024) throw new RuntimeException('Maximum upload size is 20 MB.');
             $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-            if ($ext === 'xlsx') {
-                $result = array('rows' => $this->guestimportservice->spreadsheet($file['tmp_name'], $this->import_excel_columns($booking)));
-            } elseif ($ext === 'pdf') {
-                $bytes = file_get_contents($file['tmp_name']);
-                $count = $this->guestimportservice->pdfPages($bytes);
-                $index = $this->input->post('image_index');
-                if ($index === null) {
-                    $entries = array();
-                    for ($page = 1; $page <= $count; $page++) $entries[] = array('index' => $page, 'name' => basename($file['name']).' - page '.$page);
-                    $result = array('images' => $entries);
-                } else {
-                    if (!ctype_digit((string) $index)) throw new RuntimeException('Invalid PDF page selection.');
-                    $row = $this->guestimportservice->pdfPage($bytes, (int) $index);
-                    $row['source'] = basename($file['name']).' - page '.(int) $index;
-                    $result = array('rows' => array($row));
-                }
-            } elseif (in_array($ext, array('jpg', 'jpeg', 'png', 'webp'), true)) {
-                $row = $this->guestimportservice->image(file_get_contents($file['tmp_name']));
-                $row['source'] = basename($file['name']);
-                $result = array('rows' => array($row));
-            } else throw new RuntimeException('Upload an XLSX workbook, PDF, JPG, PNG or WebP file.');
+            if ($ext !== 'xlsx') throw new RuntimeException('Upload an XLSX Excel workbook. Identity document OCR is currently unavailable.');
+            $result = array('rows' => $this->guestimportservice->spreadsheet($file['tmp_name'], $this->import_excel_columns($booking)));
             if (isset($result['rows'])) {
                 // Use the booking form's fields and labels for every import source.
                 $columns = $this->import_excel_columns($booking);
@@ -1028,6 +1010,10 @@ class Guest_List extends CI_Controller
 				}
 			}
 
+            if (is_array($this->input->post('import_replaced_guests')) && $this->input->post('import_replaced_guests')) {
+                // An import is a draft until the user completes and submits the guest list.
+                $this->Booking_Model->update_by_id($booking_id, array('is_submitted' => 0));
+            }
 			echo json_encode(array('status' => 'ok'));
 		} catch (Exception $e) {
 			log_message('error', 'Guest_List auto_save failed: ' . $e->getMessage());

@@ -201,6 +201,8 @@ class Guest_List_Model extends CI_Model
 		if ($skip_empty) {
 			$this->load->helper('guest_list_autosave');
 		}
+		$replaced_guests = $this->input->post('import_replaced_guests');
+		$replaced_guests = is_array($replaced_guests) ? $replaced_guests : array();
 		$upper = function($value) use ($preserve_case) {
 			return $preserve_case ? $value : strtoupper($value);
 		};
@@ -237,14 +239,22 @@ class Guest_List_Model extends CI_Model
 				if(!$this->Passport_Applicable($destination_country_name, $this->input->post('nationalities')[$i] ?? null)) {
 					$this->Clear_Inapplicable_Passport($array);
 				}
+                $guest_id = $this->input->post('guests')[$i];
+                $is_replacement = !empty($booking_id) && isset($replaced_guests[$guest_id]) && (string) $replaced_guests[$guest_id] === '1';
+                if ($is_replacement) {
+                    $array += array('PassportCopy' => null);
+                    // Personal details not exposed by this form must not survive a guest replacement.
+                    foreach (array('MaritalStatus', 'Nominee', 'NomineeIdentificationNumber', 'NomineeContactNumber', 'Relationship') as $field) $array[$field] = null;
+                }
 				// Auto-save: strip blank fields so nothing already saved gets
 				// nulled out. An all-blank row prunes to empty -> skip its write.
-				if ($skip_empty) {
+				if ($skip_empty && !$is_replacement) {
 					$array = gl_autosave_prune_blanks($array);
 					if (empty($array)) {
 						continue;
 					}
 				}
+                if ($is_replacement) $this->db->where('BookingID', $booking_id);
 				$this->db->where('GuestListID', $this->input->post('guests')[$i]);
 				$this->db->update('guest_list', $array);
 				if($this->db->affected_rows() > 0) {
