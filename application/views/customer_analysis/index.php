@@ -202,21 +202,14 @@ function ca_render_analysis($a, $expanded, $show_approach, $can_edit_profile, $h
                         <?php foreach ($ca_traits as $key => $trait) {
                             $val = isset($profile[$key]) ? trim((string) $profile[$key]) : '';
                             if ($val === '') { continue; }
-                            // Older profiles retain all details; show their first sentence as the main point.
-                            $sentences = preg_split('/(?<=[.!?])\s+(?=[A-Z])/u', $val, 2);
-                            $main_point = ca_travel_preview($sentences[0], 160);
-                            $has_more = $main_point !== $val;
                         ?>
-                            <?php if ($has_more) { ?><details open class="ca-character-card ca-character-<?php echo $trait[2]; ?>"><summary><?php }
-                            else { ?><div class="ca-character-card ca-character-<?php echo $trait[2]; ?>"><div class="ca-character-static"><?php } ?>
+                            <div class="ca-character-card ca-character-<?php echo $trait[2]; ?>"><div class="ca-character-static">
                                 <div class="ca-character-heading">
                                     <span class="ca-character-icon"><i class="la la-<?php echo $trait[1]; ?>" aria-hidden="true"></i></span>
                                     <span><?php echo htmlspecialchars($trait[0]); ?></span>
-                                    <?php if ($has_more) { ?><i class="la la-angle-down ca-character-chevron" aria-hidden="true"></i><?php } ?>
                                 </div>
-                                <div class="ca-character-main"><?php echo htmlspecialchars($main_point); ?></div>
-                            <?php if ($has_more) { ?></summary><div class="ca-character-full"><?php echo nl2br(htmlspecialchars($val)); ?></div></details><?php }
-                            else { ?></div></div><?php } ?>
+                                <div class="ca-character-main"><?php echo nl2br(htmlspecialchars($val)); ?></div>
+                            </div></div>
                         <?php } ?>
                     </div>
                 <?php }
@@ -288,10 +281,7 @@ function ca_render_analysis($a, $expanded, $show_approach, $can_edit_profile, $h
 .ca-character-overview p { font-size:13px; line-height:1.7; color:#405673; font-weight:500; margin:0; overflow-wrap:anywhere; }
 .ca-character-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; align-items:start; }
 .ca-character-card { border:1px solid #e5eaf2; border-radius:10px; background:#fff; min-width:0; overflow:hidden; }
-.ca-character-card > summary, .ca-character-static { padding:16px; list-style:none; }
-.ca-character-card > summary { cursor:pointer; }
-.ca-character-card > summary::-webkit-details-marker { display:none; }
-.ca-character-card > summary:focus-visible { outline:2px solid #3699ff; outline-offset:-3px; border-radius:10px; }
+.ca-character-static { padding:16px; }
 .ca-character-heading { display:flex; gap:10px; align-items:center; color:#778298; font-size:13px; font-weight:600; margin-bottom:12px; }
 .ca-character-icon { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:7px; flex-shrink:0; }
 .ca-character-icon i { font-size:17px; color:inherit; }
@@ -301,12 +291,6 @@ function ca_render_analysis($a, $expanded, $show_approach, $can_edit_profile, $h
 .ca-character-teal .ca-character-icon { background:#e1f6ef; color:#248d76; }
 .ca-character-amber .ca-character-icon { background:#fff3db; color:#a77b27; }
 .ca-character-main { font-size:13px; color:#35455f; font-weight:600; line-height:1.7; overflow-wrap:anywhere; }
-.ca-character-chevron { margin-left:auto; color:#8c9ab0; font-size:12px; }
-.ca-character-card[open] { border-color:#b7cde7; }
-.ca-character-card[open] .ca-character-main { display:none; }
-.ca-character-card[open] .ca-character-heading { margin-bottom:0; }
-.ca-character-card[open] .ca-character-chevron { transform:rotate(180deg); }
-.ca-character-full { padding:0 16px 16px; color:#54637b; font-size:12px; line-height:1.7; overflow-wrap:anywhere; }
 @media(max-width:600px) { .ca-character-overview { padding:16px; } }
 .ca-travel { border:1px solid #e5eaf2; border-radius:10px; padding:22px; background:#fbfcfe; }
 .ca-travel-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:18px; }
