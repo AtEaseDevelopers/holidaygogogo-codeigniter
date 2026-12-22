@@ -103,10 +103,6 @@ class FaqSearchService
 			'input'        => $input,
 			'text'         => array('format' => array('type' => 'json_object')),
 		);
-		if (competitor_model_supports_temperature($this->model())) {
-			$payload['temperature'] = 0.2;
-		}
-
 		$this->log('request', array(
 			'model'     => $this->model(),
 			'input_len' => is_string($input) ? strlen($input) : strlen((string) json_encode($input)),

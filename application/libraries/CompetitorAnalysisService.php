@@ -3410,11 +3410,6 @@ class CompetitorAnalysisService
 			'instructions' => $instructions,
 			'input'        => $input,
 		);
-		// Reasoning models (gpt-5+, o-series) reject a custom temperature — only send
-		// it to models that accept one (gpt-4o etc.).
-		if (competitor_model_supports_temperature($this->model())) {
-			$payload['temperature'] = 0.2;
-		}
 		if ( ! empty($tools)) {
 			$payload['tools'] = $tools;
 		}

@@ -291,11 +291,6 @@ class FaqSuggestionService
 			// Every input includes the JSON instruction required by json_object mode.
 			'text'         => array('format' => $format===null?array('type' => 'json_object'):$format),
 		);
-		// Reasoning models (gpt-5+, o-series) reject a custom temperature.
-		if (competitor_model_supports_temperature($this->model())) {
-			$payload['temperature'] = 0.2;
-		}
-
 		$background = $this->background_enabled();
 		if ($background) {
 			// Background mode: OpenAI queues the job and returns an id immediately,
