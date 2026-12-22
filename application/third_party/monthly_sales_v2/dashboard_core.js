@@ -75,7 +75,10 @@ function ranked(id,title,desc,rows,modes,cols){const mode=STATE.rankModes[id]||m
  return `<article id="${E(id)}" class="card wide exportable" data-export="${E(id)}">${top}<div class="chart-and-table"><div><div class="chart-sub">Top 10</div>${simpleHorizontal(sorted,mode,selected.kind)}</div><div><div class="chart-sub">Full destination/product list</div>${uiTable(sorted.map((v,i)=>({...v,rank:i+1})),cols)}</div></div></article>`;
 }
 function fieldTable(rows,value='amount',count='bookings',base=null){const older=new Map(A(base).map(x=>[x.name,x]));return uiTable(rows,[['Name',r=>r.name],[value==='value'?'Booked value':'Net receipts',r=>money(r[value])],...(count==='none'?[]:[['New bookings',r=>fmt(r[count])]]),...(base?[['Compared',r=>money(older.get(r.name)?.[value]||0)],['Change',r=>money(r[value]-(older.get(r.name)?.[value]||0))]]:[])]);}
-function rankCard(title,desc,current,prior,key='amount',id='rank'){return block(title,desc,simpleHorizontal(A(current).slice().sort((a,b)=>b[key]-a[key]),key,'money')+fieldTable(current,key,key==='amount'?'none':'bookings',prior),id)}
+function rankCard(title,desc,current,prior,key='amount',id='rank'){
+ const sorted=A(current).slice().sort((a,b)=>(id==='bookings_by_region'?(a.name==='Others')-(b.name==='Others'):0)||b[key]-a[key]);
+ return block(title,desc,simpleHorizontal(sorted,key,'money')+fieldTable(sorted,key,key==='amount'?'none':'bookings',prior),id)
+}
 function groupedCash(rows){
  const all=A(rows);
  const selected=[...all].sort((a,b)=>Math.max(N(b.payment_in)||0,N(b.payment_out)||0)-Math.max(N(a.payment_in)||0,N(a.payment_out)||0)).slice(0,10);

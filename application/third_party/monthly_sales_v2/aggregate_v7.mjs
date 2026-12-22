@@ -14,12 +14,13 @@ export function monthSequence(start,end){
  return out;
 }
 function shiftMonth(month,delta){const [y,m]=month.split('-').map(Number);return new Date(Date.UTC(y,m-1+delta,1)).toISOString().slice(0,7)}
-function groupMerge(reports,path,key){
- const map=new Map();for(const r of reports){for(const item of path(r)||[]){const name=item.name||item.code||'Unknown';
+function groupMerge(reports,path,key,region=false){
+ const map=new Map();for(const r of reports){for(const item of path(r)||[]){let name=item.name||item.code||'Unknown';
+   if(region&&['','unknown','unknown / unmatched','others'].includes(String(name).trim().toLowerCase()))name='Others';
    if(!map.has(name))map.set(name,{name});const out=map.get(name);
    for(const k of key)out[k]=rm(cents(out[k])+cents(item[k]));
  }}
- return [...map.values()].sort((a,b)=>(b[key[0]]||0)-(a[key[0]]||0)||a.name.localeCompare(b.name));
+ return [...map.values()].sort((a,b)=>(region?(a.name==='Others')-(b.name==='Others'):0)||(b[key[0]]||0)-(a[key[0]]||0)||a.name.localeCompare(b.name));
 }
 function mergeProducts(reports){const bycode=new Map();for(const r of reports){for(const p of r.bookings.product_rankings||[]){
  let cur=bycode.get(p.code);if(!cur){cur={code:p.code,name:p.name||p.code,occurrences:0,primary_bookings:0,attributed_value:0};bycode.set(p.code,cur)}
@@ -65,7 +66,7 @@ export function compilePeriod(rows,start,end,targetsByMonth={}){
  cancellations_in_period:rr.reduce((s,r)=>s+(r.bookings.cancellations_in_period||0),0),cancelled_value:moneySum(rr.map(r=>r.bookings),'cancelled_value'),adjustments:moneySum(rr.map(r=>r.bookings),'adjustments'),
  by_source:groupMerge(rr,r=>r.bookings.by_source,['value','bookings']),by_agent:groupMerge(rr,r=>r.bookings.by_agent,['value','bookings']),
  by_team:groupMerge(rr,r=>r.bookings.by_team,['value','bookings']),by_destination:groupMerge(rr,r=>r.bookings.by_destination,['value','bookings']),
- by_region:groupMerge(rr,r=>r.bookings.by_region,['value','bookings']),by_product_type:groupMerge(rr,r=>r.bookings.by_product_type,['value','bookings']),
+ by_region:groupMerge(rr,r=>r.bookings.by_region,['value','bookings'],true),by_product_type:groupMerge(rr,r=>r.bookings.by_product_type,['value','bookings']),
  by_status:groupMerge(rr,r=>r.bookings.by_status,['value','bookings']),product_rankings:mergeProducts(rr),multi_product_bookings:rr.reduce((s,r)=>s+(r.bookings.multi_product_bookings||0),0)};
  bookings.avg=bookings.new_count?rm(cents(bookings.new_value)/bookings.new_count):null;
  bookings.median=rr.length===1?rr[0].bookings.median:null;

@@ -32,6 +32,8 @@ def normalized_payment_kind(k):
 
 def dimension(booking,key):
     val=(booking or {}).get(key)
+    if key == 'region' and str(val or '').strip().lower() in ('', 'unknown', 'unknown / unmatched', 'others'):
+        return 'Others'
     return str(val).strip() if val and str(val).strip() else 'Unknown / Unmatched'
 
 def amounts_by_group(facts,booking_index,key,metric):
@@ -42,7 +44,7 @@ def amounts_by_group(facts,booking_index,key,metric):
         label=dimension(b,key)
         grouped[label]['value']+=dec(fact['amount'])
         grouped[label]['ids'].add(fact['booking_id'])
-    return sorted([{'name':name,metric:cash(v['value']),'bookings':len(v['ids'])} for name,v in grouped.items()],key=lambda r:(-r[metric],r['name']))
+    return sorted([{'name':name,metric:cash(v['value']),'bookings':len(v['ids'])} for name,v in grouped.items()],key=lambda r:(key == 'region' and r['name'] == 'Others',-r[metric],r['name']))
 
 def effective_value(b,day):
     value=dec(b['booked_value'])

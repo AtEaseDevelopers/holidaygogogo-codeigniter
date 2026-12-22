@@ -10,6 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 from xml.etree.ElementTree import Element, SubElement, tostring
 from zipfile import ZipFile, ZIP_DEFLATED
+from calculate_v7 import dimension, dec, cash
 
 NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 RID = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -59,7 +60,18 @@ def report_sheets(data):
     for name,key in [('Booking Sources','by_source'),('Booking Agents','by_agent'),('Booking Teams','by_team'),
                      ('Booking Destinations','by_destination'),('Product Types','by_product_type'),
                      ('Booking Regions','by_region'),('Booking Status','by_status')]:
-        sheets[name]=rows_from_records(book.get(key),[('Name','name'),('New booked value','value'),('Bookings','bookings')])
+        records = book.get(key)
+        if key == 'by_region':
+            # Saved snapshots may still contain the old missing-region label.
+            grouped = {}
+            for row in records or []:
+                label = dimension({'region': row.get('name')}, 'region')
+                item = grouped.setdefault(label, {'name': label, 'value': Decimal(0), 'bookings': 0})
+                item['value'] += dec(row.get('value'))
+                item['bookings'] += row.get('bookings', 0)
+            records = sorted(grouped.values(), key=lambda r: (r['name'] == 'Others', -r['value'], r['name']))
+            records = [dict(row, value=cash(row['value'])) for row in records]
+        sheets[name]=rows_from_records(records,[('Name','name'),('New booked value','value'),('Bookings','bookings')])
     sheets['Product Ranking']=rows_from_records(book.get('product_rankings'),[
       ('Code','code'),('Product','name'),('Occurrences','occurrences'),('Primary bookings','primary_bookings'),('Attributed booked value','attributed_value')])
     sheets['Destination Final Profit']=rows_from_records(profit.get('by_destination'),[
