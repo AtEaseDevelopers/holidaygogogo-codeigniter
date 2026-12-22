@@ -139,11 +139,6 @@ class CustomerAnalysisService
 			'instructions' => $instructions,
 			'input'        => $input,
 		);
-		// Reasoning models (gpt-5+, o-series) reject a custom temperature.
-		if (competitor_model_supports_temperature($this->model())) {
-			$payload['temperature'] = 0.2;
-		}
-
 		$ch = curl_init();
 		curl_setopt_array($ch, array(
 			CURLOPT_URL            => $base . '/responses',
