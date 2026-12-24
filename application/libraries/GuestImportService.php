@@ -145,6 +145,10 @@ class GuestImportService
                     $cell = $sheet->getCellByColumnAndRow($c, $r);
                     if ($cell->getDataType() === 'f') throw new RuntimeException('Formulas are not allowed (row ' . $r . '). Paste values instead.');
                     $value = $cell->getValue();
+                    // Excel can store text as rich text, which normalize() would discard as an object.
+                    if ($value instanceof \PhpOffice\PhpSpreadsheet\RichText\RichText) {
+                        $value = $value->getPlainText();
+                    }
                     if (strpos($field, 'date') !== false && is_numeric($value) && $value > 0) {
                         $value = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($value)->format('d/m/Y');
                     }
