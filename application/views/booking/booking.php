@@ -76,6 +76,17 @@
 
                     </h3>
 
+                    <?php if(current_url() == base_url('Booking/Create')): ?>
+                        <div class="d-flex flex-wrap justify-content-end ml-auto" style="gap:8px;">
+                            <a href="<?php echo base_url('Booking/Download_Excel_Template'); ?>" class="btn btn-light-primary font-weight-bold">
+                                <i class="la la-download" aria-hidden="true"></i> Download Template
+                            </a>
+                            <button type="button" class="btn btn-primary font-weight-bold" data-toggle="modal" data-target="#booking-excel-modal">
+                                <i class="la la-file-excel" aria-hidden="true"></i> Import from Excel
+                            </button>
+                        </div>
+                    <?php endif; ?>
+
                     <?php if(current_url() == base_url('Booking/Update') && !empty($display_status)): ?>
                         <?php 
                         // Load helper if not already loaded
@@ -7702,3 +7713,5 @@ $(function() {
     $('#graduate_pbc_btn').on('click',  function() { runDraftSave('PBC'); });
 });
 </script>
+
+<?php if(current_url() == base_url('Booking/Create')) { $this->load->view('booking/_excel_import'); } ?>

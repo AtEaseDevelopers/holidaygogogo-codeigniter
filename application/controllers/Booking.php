@@ -4319,6 +4319,91 @@ class Booking extends MY_Controller
 		), $map, $name_by_admin, $benchmark_admins, $compute_score, $this->agent_score_excluded_ids(), $hidden_admins);
 	}
 
+	/** Use the same active records as the create form, including staff-role restrictions. */
+	private function booking_excel_service()
+	{
+		$data = array();
+		foreach (array('admins' => 'Read_Admins', 'booking_op_admins' => 'Read_Booking_OP_Admins',
+			'categories' => 'Read_Categories', 'products' => 'Read_Products', 'footers' => 'Read_Footers',
+			'country_codes' => 'Read_Country_Codes', 'tags' => 'Read_Tags', 'sources' => 'Read_Sources') as $key => $method) {
+			$data[$key] = $this->Booking_Model->$method();
+		}
+		$data['customer_types'] = $this->Customer_Type_Model->Read_Customer_Types();
+		$data['chat_languages'] = unserialize(CHAT_LANGUAGE);
+		$data['bc_titles'] = unserialize(BC_TITLE);
+		$data['restricted_sales_agent'] = (int) $this->session->userdata('level') === 20;
+		$this->load->library('Booking_excel', $data);
+		return $this->booking_excel;
+	}
+
+	public function Download_Excel_Template()
+	{
+		if (!in_array('GB', (array) $this->session->access_control)) { show_error('Access denied', 403); return; }
+		$book = $this->booking_excel_service()->template();
+		$this->output->enable_profiler(false);
+		header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+		header('Content-Disposition: attachment; filename="booking-template.xlsx"');
+		header('Cache-Control: no-store');
+		$writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book);
+		$writer->setPreCalculateFormulas(false);
+		$writer->save('php://output');
+		$book->disconnectWorksheets();
+	}
+
+	public function Import_Excel()
+	{
+		$this->begin_json_endpoint();
+		$this->output->enable_profiler(false);
+		if (!in_array('GB', (array) $this->session->access_control)) {
+			$this->output->set_status_header(403);
+			$this->send_json(array('error' => 'You do not have permission to create bookings.')); return;
+		}
+		if ($this->input->method(true) !== 'POST') {
+			$this->output->set_status_header(405);
+			$this->send_json(array('error' => 'Upload an Excel file using POST.')); return;
+		}
+		$book = null;
+		try {
+			$file = isset($_FILES['booking_excel']) ? $_FILES['booking_excel'] : null;
+			if (!$file || is_array($file['error']) || $file['error'] !== UPLOAD_ERR_OK) {
+				throw new \InvalidArgumentException('Choose an Excel file and ensure it is within the upload size limit.');
+			}
+			if (!is_uploaded_file($file['tmp_name']) || strtolower(pathinfo($file['name'], PATHINFO_EXTENSION)) !== 'xlsx' || $file['size'] > 5 * 1024 * 1024) {
+				throw new \InvalidArgumentException('Please upload an .xlsx file no larger than 5 MB.');
+			}
+			// Limit decompressed content before the spreadsheet reader allocates it.
+			$zip = new \ZipArchive();
+			if ($zip->open($file['tmp_name']) !== true) { throw new \InvalidArgumentException('The file is not a valid Excel workbook.'); }
+			$total = 0; $valid = $zip->numFiles <= 2000;
+			for ($i = 0; $i < $zip->numFiles && $valid; $i++) {
+				$entry = $zip->statIndex($i); $total += $entry['size'];
+				if ($total > 25 * 1024 * 1024) { $valid = false; }
+			}
+			$zip->close();
+			if (!$valid) { throw new \InvalidArgumentException('The workbook is too large. Please use the booking template.'); }
+			$service = $this->booking_excel_service();
+			$reader = new \PhpOffice\PhpSpreadsheet\Reader\Xlsx();
+			foreach ($reader->listWorksheetInfo($file['tmp_name']) as $info) {
+				if (isset($service->schema()[$info['worksheetName']]) && ($info['totalRows'] > 501 || $info['totalColumns'] > 10)) {
+					throw new \InvalidArgumentException('Import sheets may contain at most 500 data rows and 10 columns.');
+				}
+			}
+			$reader->setLoadSheetsOnly(array_keys($service->schema()));
+			$book = $reader->load($file['tmp_name']);
+			$data = $service->parse($book);
+			$this->send_json(array('success' => true, 'data' => $data));
+		} catch (\InvalidArgumentException $e) {
+			$this->output->set_status_header(422);
+			$this->send_json(array('error' => $e->getMessage()));
+		} catch (\Throwable $e) {
+			log_message('error', 'Booking Excel import: ' . $e->getMessage());
+			$this->output->set_status_header(422);
+			$this->send_json(array('error' => 'Unable to read this workbook. Please download and use a fresh booking template.'));
+		} finally {
+			if ($book) { $book->disconnectWorksheets(); }
+		}
+	}
+
 	function Create()
 	{
 		if(in_array('GB', $this->session->access_control)) {
